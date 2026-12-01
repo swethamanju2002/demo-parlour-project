@@ -69,18 +69,16 @@ class Command(BaseCommand):
             BusinessHour.objects.update_or_create(weekday=day, defaults=dict(
                 opens=None if closed else time(10, 0), closes=None if closed else time(19, 30), is_closed=closed))
 
+        # Category, service and staff images are left empty on purpose: the site then shows the SVG artwork
+        # in static/images/ (or a real photo dropped there). Gallery items need real files, so they keep make_art.
         cats = {}
         for i, (n, tag, desc) in enumerate(CATEGORIES):
             c, _ = ServiceCategory.objects.get_or_create(name=n, defaults=dict(tagline=tag, description=desc, order=i))
-            if not c.image:
-                c.image.save(f"cat-{c.slug}.jpg", make_art(f"cat-{n}", 900, 1100), save=True)
             cats[n] = c
         for i, (cat, n, desc, price, mins, feat, pop, book) in enumerate(SERVICES):
             sv, created = Service.objects.get_or_create(name=n, defaults=dict(
                 category=cats[cat], description=desc, price=Decimal(price), duration_minutes=mins,
                 is_featured=feat, is_popular=pop, is_bookable=book, order=i))
-            if not sv.image:
-                sv.image.save(f"svc-{sv.slug}.jpg", make_art(f"svc-{n}", 900, 1100), save=True)
 
         gcats = {}
         for i, n in enumerate(["Hair", "Skin", "Bridal", "PMU"]):
@@ -111,8 +109,6 @@ class Command(BaseCommand):
                                         is_package=pkg, coupon_code=code, valid_from=vf, valid_to=vt, terms=terms))
         for i, (n, title, bio, yrs) in enumerate(STAFF):
             p, _ = StaffProfile.objects.get_or_create(name=n, defaults=dict(title=title, bio=bio, years_experience=yrs, order=i))
-            if not p.photo:
-                p.photo.save(f"staff-{i}.jpg", make_art(f"staff-{n}", 800, 1000), save=True)
         for n, q, sv in TESTIMONIALS:
             Testimonial.objects.get_or_create(name=n, defaults=dict(quote=q, service_name=sv))
         for i, (q, an) in enumerate(FAQS):

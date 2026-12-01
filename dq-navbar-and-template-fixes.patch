@@ -1,0 +1,194 @@
+diff --git a/static/css/portal/portal.css b/static/css/portal/portal.css
+index 18fb9bd..ddccbab 100644
+--- a/static/css/portal/portal.css
++++ b/static/css/portal/portal.css
+@@ -10,43 +10,16 @@
+ .portal-nav .pn-book { margin-left: auto; background: var(--ribbon); color: #fff; }
+ .portal-nav .pn-book:hover { background: var(--ribbon-deep); border-color: transparent; }
+ 
+-.pn-logout-form {
+-  display: flex;
+-  align-items: center;
+-}
+-
+-.portal-nav .pn-logout {
+-  display: inline-flex;
+-  align-items: center;
+-  gap: .5rem;
+-  padding: .45rem 1rem;
+-  border: 1px solid transparent;
+-  border-radius: 999px;
+-  background: transparent;
+-  color: var(--ink);
+-  font: inherit;
+-  font-size: .92rem;
+-  white-space: nowrap;
+-  cursor: pointer;
+-  transition: background .3s, color .3s, border-color .3s;
+-}
+-.portal-nav .pn-logout {
+-  flex-direction: column;
+-  gap: .15rem;
+-  padding: .35rem .2rem;
+-  font-size: .7rem;
+-  border-radius: 12px;
+-}
+-
+-.portal-nav .pn-logout:hover {
+-  border-color: var(--line);
+-  background: var(--white);
+-  color: var(--ribbon);
+-}
++.pn-logout-form { margin: 0; display: flex; align-items: center; }
++.portal-nav .pn-logout { display: inline-flex; align-items: center; gap: .5rem; padding: .45rem 1rem; border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--ink); font: inherit; font-size: .92rem; white-space: nowrap; cursor: pointer; transition: background .3s, color .3s, border-color .3s; }
++.portal-nav .pn-logout svg { width: 1.1rem; height: 1.1rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
++.portal-nav .pn-logout:hover { border-color: var(--line); background: var(--white); color: var(--ribbon); }
+ @media (max-width: 860px) {
+   .portal-nav { position: fixed; inset: auto 0 0 0; top: auto; border-top: 1px solid var(--line); border-bottom: 0; padding-bottom: env(safe-area-inset-bottom); }
+-  .pn-inner { display: grid; grid-template-columns: repeat(6, 1fr);; gap: 0; padding: .35rem .4rem; overflow: visible; }
++  .pn-inner { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0; padding: .35rem .4rem; overflow: visible; }
+   .portal-nav a { flex-direction: column; gap: .15rem; padding: .35rem .2rem; font-size: .7rem; border-radius: 12px; }
++  .pn-logout-form, .portal-nav .pn-logout { width: 100%; justify-content: center; }
++  .portal-nav .pn-logout { flex-direction: column; gap: .15rem; padding: .35rem .2rem; font-size: .7rem; border-radius: 12px; }
+   .portal-nav .pn-book { margin: -1.3rem .3rem 0; border-radius: 50%; aspect-ratio: 1; justify-content: center; box-shadow: var(--shadow-m); }
+   body.has-portal-nav { padding-bottom: 4.6rem; }
+   body.wizard-page .portal-nav { display: none; }
+diff --git a/static/css/public/site.css b/static/css/public/site.css
+index 9b67f43..2f06689 100644
+--- a/static/css/public/site.css
++++ b/static/css/public/site.css
+@@ -3,7 +3,7 @@
+ .announce a { color: #fff; text-underline-offset: 3px; }
+ 
+ .site-header { position: sticky; top: 0; z-index: 50; background: rgba(247,249,251,.82); backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); }
+-.site-header .bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .7rem clamp(1rem, 4vw, 3rem); }
++.site-header .bar { min-height: 3.7rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .7rem clamp(1rem, 4vw, 3rem); }
+ .logo { display: flex; align-items: baseline; gap: .5rem; text-decoration: none; }
+ .logo b { font: 700 2rem/1 var(--font-body); letter-spacing: -.04em; color: var(--ink); }
+ .logo span { font: 500 1.35rem/1 var(--font-body); color: var(--powder); letter-spacing: -.02em; }
+diff --git a/templates/admin_panel/academy/certificate_verify.html b/templates/admin_panel/academy/certificate_verify.html
+index 4f1c03b..357e077 100644
+--- a/templates/admin_panel/academy/certificate_verify.html
++++ b/templates/admin_panel/academy/certificate_verify.html
+@@ -14,4 +14,3 @@
+     <p><strong>Issued:</strong> {{ certificate.issued_on }}</p>
+ </div>
+ {% endblock %}
+-x
+\ No newline at end of file
+diff --git a/templates/admin_panel/analytics/dashboard.html b/templates/admin_panel/analytics/dashboard.html
+index b2dd6c9..6f4d29f 100644
+--- a/templates/admin_panel/analytics/dashboard.html
++++ b/templates/admin_panel/analytics/dashboard.html
+@@ -15,7 +15,7 @@
+         </div>
+ 
+         <div class="analytics-heading-actions">
+-            <a href="{% url 'admin_panel:analytics_export' %}?period={{ period }}&{{ start_date|date:"d M Y" }} &ndash; {{ end_date|date:"d M Y" }}"
++            <a href="{% url 'admin_panel:analytics_export' %}?period={{ period }}&start={{ start_date|date:"Y-m-d" }}&end={{ end_date|date:"Y-m-d" }}"
+                class="adm-primary-btn">
+                 Export CSV
+             </a>
+@@ -112,7 +112,7 @@
+ 
+         <article class="analytics-finance-card">
+             <span>Paid Expenses</span>
+-            <strong>&#8377;{{ pending_expenses|floatformat:2 }}</strong>
++            <strong>&#8377;{{ paid_expenses|floatformat:2 }}</strong>
+             <small>Expenses paid in selected period</small>
+         </article>
+ 
+diff --git a/templates/admin_panel/expenses/dashboard.html b/templates/admin_panel/expenses/dashboard.html
+index a868542..259e549 100644
+--- a/templates/admin_panel/expenses/dashboard.html
++++ b/templates/admin_panel/expenses/dashboard.html
+@@ -97,7 +97,7 @@
+                         <td class="adm-price">₹{{ expense.amount|floatformat:2 }}</td>
+ 
+                         <td>
+-                            {% if expense.payment_status == "PAID" %}
++                            {% if expense.payment_status == "paid" %}
+                                 <span class="adm-status adm-status-active">Paid</span>
+                             {% else %}
+                                 <span class="adm-status adm-status-inactive">Pending</span>
+diff --git a/templates/admin_panel/expenses/expense_list.html b/templates/admin_panel/expenses/expense_list.html
+index 4216378..4f81b34 100644
+--- a/templates/admin_panel/expenses/expense_list.html
++++ b/templates/admin_panel/expenses/expense_list.html
+@@ -112,7 +112,7 @@
+                         <td class="adm-price">₹{{ expense.amount|floatformat:2 }}</td>
+ 
+                         <td>
+-                            {% if expense.payment_status == "PAID" %}
++                            {% if expense.payment_status == "paid" %}
+                                 <span class="adm-status adm-status-active">Paid</span>
+                             {% else %}
+                                 <span class="adm-status adm-status-inactive">Pending</span>
+diff --git a/templates/base/portal.html b/templates/base/portal.html
+index 144c262..43dc255 100644
+--- a/templates/base/portal.html
++++ b/templates/base/portal.html
+@@ -15,18 +15,16 @@
+     <a href="{% url 'client:offers' %}"{% if n == 'offers' %} aria-current="page"{% endif %}>
+       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12l9-9h8v8l-9 9z"/><circle cx="15.5" cy="8.5" r="1.2"/></svg><span>Offers</span></a>
+     <a href="{% url 'client:billing' %}"{% if n == 'billing' %} aria-current="page"{% endif %}>
+-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg><span>Billing</span></a>  </div>
+-        <form class="pn-logout-form" method="post" action="{% url 'accounts:logout' %}">
+-          {% csrf_token %}
+-          <button type="submit" class="pn-logout">
+-            <svg viewBox="0 0 24 24" aria-hidden="true">
+-              <path d="M10 17l5-5-5-5M15 12H3"/>
+-              <path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"/>
+-            </svg>
+-            <span>Logout</span>
+-          </button>
+-</form>
+-    </nav>
++      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg><span>Billing</span></a>
++    <form class="pn-logout-form" method="post" action="{% url 'accounts:logout' %}">
++      {% csrf_token %}
++      <button type="submit" class="pn-logout">
++        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"/></svg>
++        <span>Logout</span>
++      </button>
++    </form>
++  </div>
++</nav>
+ {% endwith %}
+ <div class="portal">{% block portal %}{% endblock %}</div>
+ <dialog class="modal" id="confirm-dialog" aria-labelledby="cd-title" aria-describedby="cd-text">
+diff --git a/templates/client/billing.html b/templates/client/billing.html
+index 35bcfe8..a9ec43a 100644
+--- a/templates/client/billing.html
++++ b/templates/client/billing.html
+@@ -9,7 +9,7 @@
+ <link rel="stylesheet" href="{% static 'css/admin/billing.css' %}">
+ {% endblock %}
+ 
+-{% block content %}
++{% block portal %}
+ <section class="billing-page client-billing-page">
+     <div class="billing-heading">
+         <div>
+@@ -36,7 +36,7 @@
+                         <td><a class="billing-view-link" href="{% url 'client:billing_detail' invoice.id %}">View</a></td>
+                     </tr>
+                     {% empty %}
+-                    <tr><td colspan="8" class="billing-empty">Your invoices will appear here after your appointments are completed and billed.</td></tr>
++                    <tr><td colspan="8" class="billing-empty">No invoices yet. Your invoices will appear here after your appointments are completed and billed.</td></tr>
+                     {% endfor %}
+                 </tbody>
+             </table>
+diff --git a/templates/client/invoice_detail.html b/templates/client/invoice_detail.html
+index 1f904be..ee2d438 100644
+--- a/templates/client/invoice_detail.html
++++ b/templates/client/invoice_detail.html
+@@ -9,7 +9,7 @@
+ <link rel="stylesheet" href="{% static 'css/admin/billing.css' %}">
+ {% endblock %}
+ 
+-{% block content %}
++{% block portal %}
+ <section class="billing-page">
+     <div class="billing-heading no-print">
+         <div>

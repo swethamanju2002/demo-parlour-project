@@ -1,0 +1,966 @@
+diff --git a/core/management/commands/build_placeholder_art.py b/core/management/commands/build_placeholder_art.py
+new file mode 100644
+index 0000000..5689e2f
+--- /dev/null
++++ b/core/management/commands/build_placeholder_art.py
+@@ -0,0 +1,187 @@
++"""Generate clearly-illustrative SVG placeholder artwork in the brand palette.
++
++    python manage.py build_placeholder_art
++
++Writes static/images/<folder>/<slug>.svg for every seeded category, service, staff member, gallery
++category and academy slot. Real photos win automatically: drop `<slug>.jpg|webp|png` next to an SVG and
++the `art` template tags pick it up (see static/images/README.md). Only .svg files are ever written, so
++real photos are never touched. credits.md is created once and never overwritten.
++"""
++import hashlib
++import html
++import random
++from pathlib import Path
++
++from django.conf import settings
++from django.core.management.base import BaseCommand
++from django.utils.text import slugify
++
++from core.management.commands.seed_demo import CATEGORIES, SERVICES, STAFF
++
++# bg, mid, foreground, accent
++PALETTES = [
++    ("#E3ECF2", "#8FB2C9", "#1F2740", "#D2364E"),
++    ("#F7F9FB", "#C7D8E4", "#46506B", "#D2364E"),
++    ("#1F2740", "#46506B", "#8FB2C9", "#D2364E"),
++    ("#EAD9DC", "#D9A6B0", "#1F2740", "#8FB2C9"),
++    ("#DDE7E2", "#7C9A8E", "#1F2740", "#F7F9FB"),
++]
++GREY = ("#E4E6E9", "#BFC4C9", "#7A7F87", "#9AA0A8")
++DROP = "M0,-60 C30,-20 45,5 45,30 A45,45 0 0 1 -45,30 C-45,5 -30,-20 0,-60Z"
++STAR = "M0,-24 L6,-6 L24,0 L6,6 L0,24 L-6,6 L-24,0 L-6,-6Z"
++
++
++def m_skin(p, r):
++    bg, mid, fg, acc = p
++    cx, cy = 450 + r.randint(-40, 40), 500
++    out = [f'<circle cx="{cx}" cy="{cy}" r="{rad}" fill="{mid if i != 1 else bg}" opacity="{.3 + .2 * i:.2f}"/>'
++           for i, rad in enumerate((330, 250, 170))]
++    for x, y, s, c in ((cx, cy - 20, 2.4, acc), (cx - 190, cy + 120, 1.2, fg), (cx + 200, cy - 150, 1.0, fg), (cx + 150, cy + 210, .8, mid)):
++        out.append(f'<path transform="translate({x},{y}) scale({s})" d="{DROP}" fill="{c}" opacity=".9"/>')
++    return "".join(out)
++
++
++def m_hair(p, r):
++    bg, mid, fg, acc = p
++    out = []
++    for i in range(9):
++        x, amp = 130 + i * 80 + r.randint(-10, 10), 60 + r.randint(0, 60)
++        out.append(f'<path d="M{x},120 C{x + amp},330 {x - amp},560 {x},720 S{x + amp},960 {x},1010" fill="none" '
++                   f'stroke="{fg if i % 3 == 0 else mid}" stroke-width="{5 + (i % 3) * 3}" stroke-linecap="round" opacity=".75"/>')
++    out.append(f'<circle cx="{r.randint(250, 650)}" cy="{r.randint(300, 700)}" r="22" fill="{acc}"/>')
++    return "".join(out)
++
++
++def m_pmu(p, r):
++    bg, mid, fg, acc = p
++    j = r.randint(-20, 20)
++    return (f'<path d="M150,{430 + j} Q320,{290 + j} 450,{380 + j} Q320,{350 + j} 150,{450 + j}Z" fill="{fg}"/>'
++            f'<path d="M750,{430 + j} Q580,{290 + j} 450,{380 + j} Q580,{350 + j} 750,{450 + j}Z" fill="{fg}" opacity=".85"/>'
++            f'<path d="M290,770 Q370,700 450,735 Q530,700 610,770 Q450,900 290,770Z" fill="{acc}"/>'
++            f'<path d="M290,770 Q450,800 610,770" stroke="{bg}" stroke-width="5" fill="none" opacity=".7"/>'
++            f'<circle cx="450" cy="580" r="190" fill="none" stroke="{mid}" stroke-width="3" stroke-dasharray="4 14" opacity=".8"/>')
++
++
++def m_bridal(p, r):
++    bg, mid, fg, acc = p
++    out = [f'<path d="M190,930 V520 A260,260 0 0 1 710,520 V930Z" fill="{mid}" opacity=".7"/>',
++           f'<path d="M250,930 V520 A200,200 0 0 1 650,520 V930Z" fill="{bg}" opacity=".7"/>']
++    for k in range(-4, 5):
++        out.append(f'<path d="M450,300 Q{450 + k * 90},620 {450 + k * 115},930" stroke="{fg}" stroke-width="2.5" fill="none" opacity=".55"/>')
++    for _ in range(4):
++        out.append(f'<path transform="translate({r.randint(160, 740)},{r.randint(180, 480)}) scale({r.uniform(.6, 1.2):.2f})" d="{STAR}" fill="{acc}"/>')
++    return "".join(out)
++
++
++def m_academy(p, r):
++    bg, mid, fg, acc = p
++    lines = "".join(f'<path d="M215,{700 + i * 38} L410,{725 + i * 38}" stroke="{fg}" stroke-width="3" opacity=".4"/>'
++                    f'<path d="M685,{700 + i * 38} L490,{725 + i * 38}" stroke="{fg}" stroke-width="3" opacity=".4"/>' for i in range(4))
++    return (f'<path d="M450,690 L170,650 L170,870 L450,910Z" fill="{bg}" stroke="{fg}" stroke-width="5" stroke-linejoin="round"/>'
++            f'<path d="M450,690 L730,650 L730,870 L450,910Z" fill="{mid}" stroke="{fg}" stroke-width="5" stroke-linejoin="round"/>'
++            + lines +
++            f'<path d="M450,250 L700,360 L450,470 L200,360Z" fill="{fg}"/>'
++            f'<path d="M320,420 V510 Q450,580 580,510 V420 L450,470Z" fill="{mid}" stroke="{fg}" stroke-width="4"/>'
++            f'<path d="M700,360 V500" stroke="{acc}" stroke-width="6"/><circle cx="700" cy="515" r="16" fill="{acc}"/>')
++
++
++# category / gallery slug -> (motif, preferred palette index)
++MOTIFS = {"skin-care": (m_skin, 0), "hair-care": (m_hair, 1), "pmu": (m_pmu, 3), "bridal-makeup": (m_bridal, 4),
++          "academy": (m_academy, 2), "skin": (m_skin, 0), "hair": (m_hair, 1), "bridal": (m_bridal, 4)}
++
++
++def wrap(w, h, p, body, label, scale=1.0):
++    bg, mid, fg, acc = p
++    tx, ty = (w - 900 * scale) / 2, (h - 1100 * scale) / 2
++    safe = html.escape(label)
++    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" preserveAspectRatio="xMidYMid slice" role="img" aria-label="{safe}">'
++            f'<rect width="{w}" height="{h}" fill="{bg}"/><g transform="translate({tx:.0f},{ty:.0f}) scale({scale:.3f})">{body}</g>'
++            f'<text x="{w / 2:.0f}" y="{h - 40}" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" '
++            f'fill="{fg}" opacity=".5">{safe}</text></svg>\n')
++
++
++def portrait(motif, pal, seed, label):
++    return wrap(900, 1100, pal, motif(pal, random.Random(seed)), label)
++
++
++def landscape(motif, pal, seed, label):
++    return wrap(1200, 900, pal, motif(pal, random.Random(seed)), label, scale=900 / 1100)
++
++
++def staff_svg(name, pal):
++    bg, mid, fg, acc = pal
++    initial = html.escape(name[:1].upper())
++    body = (f'<path d="M100,1000 V440 A300,300 0 0 1 700,440 V1000Z" fill="{mid}" opacity=".75"/>'
++            f'<path d="M160,1000 V440 A240,240 0 0 1 640,440 V1000Z" fill="{bg}" opacity=".6"/>'
++            f'<circle cx="610" cy="250" r="22" fill="{acc}"/>'
++            f'<text x="400" y="640" text-anchor="middle" font-family="Georgia,serif" font-size="300" fill="{fg}">{initial}</text>')
++    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1000" preserveAspectRatio="xMidYMid slice" role="img" '
++            f'aria-label="{html.escape(name)} (illustrative placeholder)"><rect width="800" height="1000" fill="{bg}"/>{body}'
++            f'<text x="400" y="960" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="{fg}" opacity=".5">'
++            f'ILLUSTRATIVE · NOT A PORTRAIT</text></svg>\n')
++
++
++def pick(slug):
++    return int(hashlib.md5(slug.encode()).hexdigest(), 16)
++
++
++CREDITS = """# Image credits
++
++Every slot below is currently **placeholder artwork** generated by `python manage.py build_placeholder_art`.
++When you add a real photo, save it next to the SVG with the same name (for example `services/signature-hydra-facial.jpg`),
++then fill in its row. Do not add a photo here unless its licence allows commercial use on a business website.
++
++Reminders (check the current terms on the site before you download):
++- Unsplash licence: https://unsplash.com/license
++- Pexels licence: https://www.pexels.com/license/
++- Never use photos of identifiable real people for staff or client slots unless you have their written permission.
++
++| Slot (file without extension) | Aspect | Status | Source URL | Photographer | Licence | Date added |
++|---|---|---|---|---|---|---|
++{rows}
++"""
++
++
++class Command(BaseCommand):
++    help = "Generate SVG placeholder artwork under static/images/ (never touches real photos)."
++
++    def handle(self, *a, **kw):
++        root = Path(settings.BASE_DIR) / "static" / "images"
++        written, slots = [], []
++
++        def put(folder, slug, text, aspect):
++            (root / folder).mkdir(parents=True, exist_ok=True)
++            (root / folder / f"{slug}.svg").write_text(text, encoding="utf-8")
++            written.append(f"{folder}/{slug}")
++            slots.append((f"{folder}/{slug}", aspect))
++
++        for name, *_ in CATEGORIES:
++            slug = slugify(name)
++            motif, pi = MOTIFS[slug]
++            put("categories", slug, portrait(motif, PALETTES[pi], slug, name.upper()), "9:11")
++        for cat, name, *_ in SERVICES:
++            slug, cslug = slugify(name), slugify(cat)
++            motif, pi = MOTIFS[cslug]
++            put("services", slug, portrait(motif, PALETTES[(pi + 1 + pick(slug) % 4) % 5], slug, name.upper()), "9:11")
++        for i, (name, *_) in enumerate(STAFF):
++            put("staff", slugify(name), staff_svg(name, PALETTES[(i * 2 + 1) % 5]), "4:5")
++        put("staff", "default", staff_svg("DQ", PALETTES[0]), "4:5")
++        for g, label in (("hair", "HAIR"), ("skin", "SKIN"), ("bridal", "BRIDAL"), ("pmu", "PMU")):
++            motif, pi = MOTIFS.get(g, MOTIFS["pmu"])
++            put("gallery", g, portrait(motif, PALETTES[(pi + 2) % 5], "g" + g, label + " · GALLERY"), "9:11")
++        put("gallery", "before", portrait(m_hair, GREY, "before", "BEFORE"), "9:11")
++        for slug, motif, pi, label in (("hero", m_academy, 0, "DQ ACADEMY"), ("classroom", m_academy, 3, "TRAINING STUDIO"),
++                                        ("certificate", m_academy, 4, "CERTIFICATION")):
++            put("academy", slug, landscape(motif, PALETTES[pi], slug, label), "4:3")
++        for slug, motif, pi, label in (("course-makeup", m_pmu, 3, "MAKEUP ARTISTRY"), ("course-hair", m_hair, 1, "HAIR ACADEMY"),
++                                        ("course-skin", m_skin, 0, "SKIN SCIENCE"), ("course-bridal", m_bridal, 4, "BRIDAL ARTISTRY")):
++            put("academy", slug, portrait(motif, PALETTES[pi], slug, label), "9:11")
++        put("public", "salon-interior", landscape(m_bridal, PALETTES[1], "interior", "SALON INTERIOR"), "4:3")
++        put("public", "about-story", landscape(m_skin, PALETTES[3], "story", "OUR STORY"), "4:3")
++        put("ui", "placeholder", portrait(m_skin, PALETTES[1], "ph", "IMAGE COMING SOON"), "9:11")
++
++        credits = root / "credits.md"
++        if not credits.exists():
++            rows = "\n".join(f"| `{s}` | {a} | placeholder | | | | |" for s, a in slots)
++            credits.write_text(CREDITS.format(rows=rows), encoding="utf-8")
++        self.stdout.write(self.style.SUCCESS(f"Wrote {len(written)} placeholder SVGs under {root}"))
+diff --git a/core/management/commands/seed_demo.py b/core/management/commands/seed_demo.py
+index b5e7e88..51665ff 100644
+--- a/core/management/commands/seed_demo.py
++++ b/core/management/commands/seed_demo.py
+@@ -69,18 +69,16 @@ class Command(BaseCommand):
+             BusinessHour.objects.update_or_create(weekday=day, defaults=dict(
+                 opens=None if closed else time(10, 0), closes=None if closed else time(19, 30), is_closed=closed))
+ 
++        # Category, service and staff images are left empty on purpose: the site then shows the SVG artwork
++        # in static/images/ (or a real photo dropped there). Gallery items need real files, so they keep make_art.
+         cats = {}
+         for i, (n, tag, desc) in enumerate(CATEGORIES):
+             c, _ = ServiceCategory.objects.get_or_create(name=n, defaults=dict(tagline=tag, description=desc, order=i))
+-            if not c.image:
+-                c.image.save(f"cat-{c.slug}.jpg", make_art(f"cat-{n}", 900, 1100), save=True)
+             cats[n] = c
+         for i, (cat, n, desc, price, mins, feat, pop, book) in enumerate(SERVICES):
+             sv, created = Service.objects.get_or_create(name=n, defaults=dict(
+                 category=cats[cat], description=desc, price=Decimal(price), duration_minutes=mins,
+                 is_featured=feat, is_popular=pop, is_bookable=book, order=i))
+-            if not sv.image:
+-                sv.image.save(f"svc-{sv.slug}.jpg", make_art(f"svc-{n}", 900, 1100), save=True)
+ 
+         gcats = {}
+         for i, n in enumerate(["Hair", "Skin", "Bridal", "PMU"]):
+@@ -111,8 +109,6 @@ class Command(BaseCommand):
+                                         is_package=pkg, coupon_code=code, valid_from=vf, valid_to=vt, terms=terms))
+         for i, (n, title, bio, yrs) in enumerate(STAFF):
+             p, _ = StaffProfile.objects.get_or_create(name=n, defaults=dict(title=title, bio=bio, years_experience=yrs, order=i))
+-            if not p.photo:
+-                p.photo.save(f"staff-{i}.jpg", make_art(f"staff-{n}", 800, 1000), save=True)
+         for n, q, sv in TESTIMONIALS:
+             Testimonial.objects.get_or_create(name=n, defaults=dict(quote=q, service_name=sv))
+         for i, (q, an) in enumerate(FAQS):
+diff --git a/core/management/commands/use_static_art.py b/core/management/commands/use_static_art.py
+new file mode 100644
+index 0000000..e11ebf2
+--- /dev/null
++++ b/core/management/commands/use_static_art.py
+@@ -0,0 +1,32 @@
++"""Clear demo-generated images so the site shows the static artwork (or real photos) instead.
++
++    python manage.py use_static_art --dry-run     # show what would change
++    python manage.py use_static_art               # clear them
++
++Only fields whose file name matches what seed_demo used to generate (categories/cat-*, services/svc-*,
++staff/staff-*) are cleared. Anything an admin uploaded under another name is left alone. No files are deleted from disk.
++"""
++from django.core.management.base import BaseCommand
++
++from services.models import Service, ServiceCategory
++from staff.models import StaffProfile
++
++TARGETS = ((ServiceCategory, "image", "categories/cat-"), (Service, "image", "services/svc-"), (StaffProfile, "photo", "staff/staff-"))
++
++
++class Command(BaseCommand):
++    help = "Clear seeded placeholder images so the static SVG artwork is used."
++
++    def add_arguments(self, parser):
++        parser.add_argument("--dry-run", action="store_true")
++
++    def handle(self, *a, dry_run=False, **kw):
++        total = 0
++        for model, field, prefix in TARGETS:
++            qs = model.objects.filter(**{f"{field}__startswith": prefix})
++            n = qs.count()
++            total += n
++            self.stdout.write(f"{model.__name__}: {n} seeded {field} value(s)")
++            if n and not dry_run:
++                qs.update(**{field: ""})
++        self.stdout.write(self.style.SUCCESS(("Would clear" if dry_run else "Cleared") + f" {total} value(s)."))
+diff --git a/core/templatetags/__init__.py b/core/templatetags/__init__.py
+new file mode 100644
+index 0000000..e69de29
+diff --git a/core/templatetags/art.py b/core/templatetags/art.py
+new file mode 100644
+index 0000000..f679156
+--- /dev/null
++++ b/core/templatetags/art.py
+@@ -0,0 +1,75 @@
++"""Template tags that choose an image: an uploaded file first, then a real photo dropped into
++static/images/, then the generated SVG placeholder. See static/images/README.md.
++
++    {% load art %}
++    {% service_img s as src %}  {% category_img c as src %}  {% staff_img p as src %}
++    {% gallery_img g as src %}  {% art "academy/hero" as src %}
++"""
++from django import template
++from django.conf import settings
++from django.contrib.staticfiles import finders
++from django.contrib.staticfiles.storage import staticfiles_storage
++from django.templatetags.static import static
++from django.utils.text import slugify
++
++register = template.Library()
++EXTS = ("webp", "jpg", "jpeg", "png", "svg")   # photos listed before the svg placeholder, so a photo always wins
++FALLBACK = "images/ui/placeholder.svg"
++_cache = {}
++
++
++def _exists(rel):
++    if settings.DEBUG:                      # no caching in development: a freshly dropped photo shows on refresh
++        return bool(finders.find(rel))
++    if rel in _cache:                       # only "found" is remembered, so a photo added later appears without a restart
++        return True
++    found = staticfiles_storage.exists(rel) or bool(finders.find(rel))
++    if found:
++        _cache[rel] = True
++    return found
++
++
++def resolve(*paths):
++    """paths like "services/lip-blush": first one that has a file wins."""
++    for path in paths:
++        if not path or path.endswith("/"):
++            continue
++        for ext in EXTS:
++            rel = f"images/{path}.{ext}"
++            if _exists(rel):
++                return static(rel)
++    return static(FALLBACK)
++
++
++@register.simple_tag
++def art(path, *fallbacks):
++    return resolve(path, *fallbacks)
++
++
++@register.simple_tag
++def service_img(service):
++    if service.image:
++        return service.image.url
++    return resolve(f"services/{service.slug}", f"categories/{service.category.slug}")
++
++
++@register.simple_tag
++def category_img(category):
++    if category.image:
++        return category.image.url
++    return resolve(f"categories/{category.slug}")
++
++
++@register.simple_tag
++def staff_img(profile):
++    if profile.photo:
++        return profile.photo.url
++    return resolve(f"staff/{slugify(profile.name)}", "staff/default")
++
++
++@register.simple_tag
++def gallery_img(item, before=False):
++    field = item.before_image if before else item.image
++    if field:
++        return field.url
++    return resolve("gallery/before" if before else f"gallery/{item.category.slug}")
+diff --git a/core/test_art.py b/core/test_art.py
+new file mode 100644
+index 0000000..e19bbcd
+--- /dev/null
++++ b/core/test_art.py
+@@ -0,0 +1,85 @@
++import tempfile
++from pathlib import Path
++
++from django.core.files.uploadedfile import SimpleUploadedFile
++from django.core.management import call_command
++from django.test import TestCase, override_settings
++from django.conf import settings
++
++from core.templatetags import art
++from gallery.models import GalleryItem
++from services.models import Service, ServiceCategory
++from staff.models import StaffProfile
++
++
++class ArtTagTests(TestCase):
++    def setUp(self):
++        art._cache.clear()
++        self.addCleanup(art._cache.clear)
++
++    @classmethod
++    def setUpTestData(cls):
++        call_command("seed_demo", verbosity=0)
++
++    def test_seed_leaves_category_service_staff_images_empty(self):
++        self.assertFalse(any(c.image for c in ServiceCategory.objects.all()))
++        self.assertFalse(any(s.image for s in Service.objects.all()))
++        self.assertFalse(any(p.photo for p in StaffProfile.objects.all()))
++
++    def test_every_seeded_item_has_its_own_artwork_not_the_generic_fallback(self):
++        generic = art.static(art.FALLBACK)
++        for c in ServiceCategory.objects.all():
++            self.assertNotEqual(art.category_img(c), generic, c.name)
++        for s in Service.objects.all():
++            self.assertIn(f"services/{s.slug}.svg", art.service_img(s), s.name)
++        for p in StaffProfile.objects.all():
++            self.assertIn(f"staff/{art.slugify(p.name)}.svg", art.staff_img(p), p.name)
++        for g in GalleryItem.objects.all():
++            self.assertTrue(art.gallery_img(g).endswith(".jpg") or "gallery/" in art.gallery_img(g))
++
++    def test_unknown_items_fall_back_to_category_or_default(self):
++        cat = ServiceCategory.objects.get(name="Skin Care")
++        svc = Service.objects.create(category=cat, name="Brand New Thing", description="x", price=1, duration_minutes=30)
++        self.assertIn("categories/skin-care.svg", art.service_img(svc))
++        p = StaffProfile.objects.create(name="Someone New", title="t")
++        self.assertIn("staff/default.svg", art.staff_img(p))
++        self.assertIn("ui/placeholder.svg", art.art("nothing/here"))
++
++    def test_uploaded_image_beats_everything(self):
++        s = Service.objects.first()
++        s.image = SimpleUploadedFile("mine.jpg", b"x", content_type="image/jpeg")
++        s.save()
++        self.assertEqual(art.service_img(s), s.image.url)
++
++    def test_dropped_in_photo_beats_the_svg_placeholder(self):
++        s = Service.objects.get(name="Lip Blush")
++        with tempfile.TemporaryDirectory() as tmp:
++            (Path(tmp) / "images" / "services").mkdir(parents=True)
++            (Path(tmp) / "images" / "services" / "lip-blush.jpg").write_bytes(b"jpg")
++            with override_settings(STATICFILES_DIRS=[tmp, *settings.STATICFILES_DIRS]):
++                self.assertIn("services/lip-blush.jpg", art.service_img(s))
++        art._cache.clear()                      # the photo is gone again, so the placeholder returns
++        self.assertIn("services/lip-blush.svg", art.service_img(s))
++
++    def test_public_pages_render_with_artwork(self):
++        home = self.client.get("/").content.decode()
++        self.assertIn("images/public/hero-portrait.jpg", home)
++        self.assertIn("images/services/", home)
++        self.assertIn("images/staff/dhanya-q.svg", home)
++        about = self.client.get("/about/").content.decode()
++        self.assertIn("images/academy/hero.svg", about)
++        self.assertIn("images/staff/priya-s.svg", about)
++        self.assertIn("images/services/professional-makeup-course.svg", self.client.get("/services/").content.decode())
++
++
++class UseStaticArtCommandTests(TestCase):
++    def test_clears_only_seeded_names(self):
++        cat = ServiceCategory.objects.create(name="X", image="categories/cat-x.jpg")
++        keep = ServiceCategory.objects.create(name="Y", image="categories/my-own.jpg")
++        call_command("use_static_art", "--dry-run", verbosity=0)
++        cat.refresh_from_db()
++        self.assertTrue(cat.image)
++        call_command("use_static_art", verbosity=0)
++        cat.refresh_from_db(); keep.refresh_from_db()
++        self.assertFalse(cat.image)
++        self.assertEqual(keep.image.name, "categories/my-own.jpg")
+diff --git a/static/css/public/site.css b/static/css/public/site.css
+index 2f06689..04f8e7f 100644
+--- a/static/css/public/site.css
++++ b/static/css/public/site.css
+@@ -53,7 +53,7 @@
+ 
+ /* Auth */
+ .auth { min-height: 70vh; display: grid; grid-template-columns: 1fr 1fr; max-width: 1100px; margin: 3rem auto; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius-m); overflow: hidden; box-shadow: var(--shadow-m); }
+-.auth aside { color: #fff; padding: 3rem; display: flex; flex-direction: column; justify-content: flex-end; background-color: var(--ink); background-image: linear-gradient(to top, rgba(31,39,64,.92), rgba(31,39,64,.35)), url("../../images/hero-portrait.jpg"); background-size: cover; background-position: 30% 20%; }
++.auth aside { color: #fff; padding: 3rem; display: flex; flex-direction: column; justify-content: flex-end; background-color: var(--ink); background-image: linear-gradient(to top, rgba(31,39,64,.92), rgba(31,39,64,.35)), url("../../images/public/hero-portrait.jpg"); background-size: cover; background-position: 30% 20%; }
+ .auth aside h2 { font-size: var(--step-2); }
+ .auth main { padding: clamp(1.5rem, 4vw, 3.5rem); }
+ @media (max-width: 760px) { .auth { grid-template-columns: 1fr; margin: 1rem; } .auth aside { display: none; } }
+diff --git a/static/images/README.md b/static/images/README.md
+new file mode 100644
+index 0000000..fe44023
+--- /dev/null
++++ b/static/images/README.md
+@@ -0,0 +1,42 @@
++# Site images
++
++```
++static/images/
++  public/       hero-portrait.jpg, salon-interior, about-story           (homepage, about, login/register panel)
++  categories/   <category-slug>      skin-care, hair-care, pmu, bridal-makeup, academy
++  services/     <service-slug>       one per service, e.g. signature-hydra-facial
++  staff/        <name-slug>          e.g. dhanya-q  (+ default)
++  gallery/      hair, skin, bridal, pmu, before      (fallbacks for gallery items with no upload)
++  academy/      hero, classroom, certificate, course-makeup, course-hair, course-skin, course-bridal
++  ui/           dq-logo.png, placeholder             (global fallback)
++  credits.md    source, photographer and licence for every photo you add
++```
++
++## How an image is chosen
++1. A file uploaded in the admin panel (service, category, staff photo, gallery item) always wins.
++2. Otherwise a photo with the slot's name in this folder: `.webp`, `.jpg`, `.jpeg` or `.png`.
++3. Otherwise the generated placeholder `<slot>.svg`.
++4. Otherwise `ui/placeholder.svg`.
++
++So to replace a placeholder, save the photo next to it with the same base name, for example
++`static/images/services/lip-blush.jpg`. Refresh (and run `collectstatic` on a live server). Nothing else to edit.
++The tags that do this live in `core/templatetags/art.py`.
++
++## Sizes
++| Folder | Aspect | Export at |
++|---|---|---|
++| categories, services, gallery, academy/course-* | 9:11 portrait | 900 x 1100 |
++| staff | 4:5 portrait | 800 x 1000 |
++| public/hero-portrait | 4:5.2 portrait | 1000 x 1300 |
++| public/salon-interior, public/about-story, academy/hero, classroom, certificate | 4:3 landscape | 1200 x 900 |
++
++Keep each file under about 200 KB (WebP or optimised JPEG). Every image slot uses `object-fit: cover`,
++so keep the subject in the centre.
++
++## Regenerating the placeholders
++`python manage.py build_placeholder_art` rewrites only `.svg` files and creates `credits.md` once. Photos are never touched.
++If the demo data still shows old random images, run `python manage.py use_static_art --dry-run`, then without `--dry-run`.
++
++## Rules for photos
++Only add photos whose licence allows commercial use (Unsplash and Pexels do, check their current terms), record each one in
++`credits.md`, and never use identifiable real people for staff or client slots without their written permission.
+diff --git a/static/images/academy/certificate.svg b/static/images/academy/certificate.svg
+new file mode 100644
+index 0000000..4ca7112
+--- /dev/null
++++ b/static/images/academy/certificate.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" preserveAspectRatio="xMidYMid slice" role="img" aria-label="CERTIFICATION"><rect width="1200" height="900" fill="#DDE7E2"/><g transform="translate(232,0) scale(0.818)"><path d="M450,690 L170,650 L170,870 L450,910Z" fill="#DDE7E2" stroke="#1F2740" stroke-width="5" stroke-linejoin="round"/><path d="M450,690 L730,650 L730,870 L450,910Z" fill="#7C9A8E" stroke="#1F2740" stroke-width="5" stroke-linejoin="round"/><path d="M215,700 L410,725" stroke="#1F2740" stroke-width="3" opacity=".4"/><path d="M685,700 L490,725" stroke="#1F2740" stroke-width="3" opacity=".4"/><path d="M215,738 L410,763" stroke="#1F2740" stroke-width="3" opacity=".4"/><path d="M685,738 L490,763" stroke="#1F2740" stroke-width="3" opacity=".4"/><path d="M215,776 L410,801" stroke="#1F2740" stroke-width="3" opacity=".4"/><path d="M685,776 L490,801" stroke="#1F2740" stroke-width="3" opacity=".4"/><path d="M215,814 L410,839" stroke="#1F2740" stroke-width="3" opacity=".4"/><path d="M685,814 L490,839" stroke="#1F2740" stroke-width="3" opacity=".4"/><path d="M450,250 L700,360 L450,470 L200,360Z" fill="#1F2740"/><path d="M320,420 V510 Q450,580 580,510 V420 L450,470Z" fill="#7C9A8E" stroke="#1F2740" stroke-width="4"/><path d="M700,360 V500" stroke="#F7F9FB" stroke-width="6"/><circle cx="700" cy="515" r="16" fill="#F7F9FB"/></g><text x="600" y="860" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#1F2740" opacity=".5">CERTIFICATION</text></svg>
+diff --git a/static/images/academy/classroom.svg b/static/images/academy/classroom.svg
+new file mode 100644
+index 0000000..c3f2f05
+--- /dev/null
++++ b/static/images/academy/classroom.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" preserveAspectRatio="xMidYMid slice" role="img" aria-label="TRAINING STUDIO"><rect width="1200" height="900" fill="#EAD9DC"/><g transform="translate(232,0) scale(0.818)"><path d="M450,690 L170,650 L170,870 L450,910Z" fill="#EAD9DC" stroke="#1F2740" stroke-width="5" stroke-linejoin="round"/><path d="M450,690 L730,650 L730,870 L450,910Z" fill="#D9A6B0" stroke="#1F2740" stroke-width="5" stroke-linejoin="round"/><path d="M215,700 L410,725" stroke="#1F2740" stroke-width="3" opacity=".4"/><path d="M685,700 L490,725" stroke="#1F2740" stroke-width="3" opacity=".4"/><path d="M215,738 L410,763" stroke="#1F2740" stroke-width="3" opacity=".4"/><path d="M685,738 L490,763" stroke="#1F2740" stroke-width="3" opacity=".4"/><path d="M215,776 L410,801" stroke="#1F2740" stroke-width="3" opacity=".4"/><path d="M685,776 L490,801" stroke="#1F2740" stroke-width="3" opacity=".4"/><path d="M215,814 L410,839" stroke="#1F2740" stroke-width="3" opacity=".4"/><path d="M685,814 L490,839" stroke="#1F2740" stroke-width="3" opacity=".4"/><path d="M450,250 L700,360 L450,470 L200,360Z" fill="#1F2740"/><path d="M320,420 V510 Q450,580 580,510 V420 L450,470Z" fill="#D9A6B0" stroke="#1F2740" stroke-width="4"/><path d="M700,360 V500" stroke="#8FB2C9" stroke-width="6"/><circle cx="700" cy="515" r="16" fill="#8FB2C9"/></g><text x="600" y="860" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#1F2740" opacity=".5">TRAINING STUDIO</text></svg>
+diff --git a/static/images/academy/course-bridal.svg b/static/images/academy/course-bridal.svg
+new file mode 100644
+index 0000000..d7d4fe5
+--- /dev/null
++++ b/static/images/academy/course-bridal.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1100" preserveAspectRatio="xMidYMid slice" role="img" aria-label="BRIDAL ARTISTRY"><rect width="900" height="1100" fill="#DDE7E2"/><g transform="translate(0,0) scale(1.000)"><path d="M190,930 V520 A260,260 0 0 1 710,520 V930Z" fill="#7C9A8E" opacity=".7"/><path d="M250,930 V520 A200,200 0 0 1 650,520 V930Z" fill="#DDE7E2" opacity=".7"/><path d="M450,300 Q90,620 -10,930" stroke="#1F2740" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q180,620 105,930" stroke="#1F2740" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q270,620 220,930" stroke="#1F2740" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q360,620 335,930" stroke="#1F2740" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q450,620 450,930" stroke="#1F2740" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q540,620 565,930" stroke="#1F2740" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q630,620 680,930" stroke="#1F2740" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q720,620 795,930" stroke="#1F2740" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q810,620 910,930" stroke="#1F2740" stroke-width="2.5" fill="none" opacity=".55"/><path transform="translate(263,385) scale(1.08)" d="M0,-24 L6,-6 L24,0 L6,6 L0,24 L-6,6 L-24,0 L-6,-6Z" fill="#F7F9FB"/><path transform="translate(591,443) scale(0.69)" d="M0,-24 L6,-6 L24,0 L6,6 L0,24 L-6,6 L-24,0 L-6,-6Z" fill="#F7F9FB"/><path transform="translate(401,446) scale(0.66)" d="M0,-24 L6,-6 L24,0 L6,6 L0,24 L-6,6 L-24,0 L-6,-6Z" fill="#F7F9FB"/><path transform="translate(281,218) scale(0.63)" d="M0,-24 L6,-6 L24,0 L6,6 L0,24 L-6,6 L-24,0 L-6,-6Z" fill="#F7F9FB"/></g><text x="450" y="1060" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#1F2740" opacity=".5">BRIDAL ARTISTRY</text></svg>
+diff --git a/static/images/academy/course-hair.svg b/static/images/academy/course-hair.svg
+new file mode 100644
+index 0000000..cd76ec0
+--- /dev/null
++++ b/static/images/academy/course-hair.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1100" preserveAspectRatio="xMidYMid slice" role="img" aria-label="HAIR ACADEMY"><rect width="900" height="1100" fill="#F7F9FB"/><g transform="translate(0,0) scale(1.000)"><path d="M131,120 C222,330 40,560 131,720 S222,960 131,1010" fill="none" stroke="#46506B" stroke-width="5" stroke-linecap="round" opacity=".75"/><path d="M204,120 C285,330 123,560 204,720 S285,960 204,1010" fill="none" stroke="#C7D8E4" stroke-width="8" stroke-linecap="round" opacity=".75"/><path d="M298,120 C366,330 230,560 298,720 S366,960 298,1010" fill="none" stroke="#C7D8E4" stroke-width="11" stroke-linecap="round" opacity=".75"/><path d="M366,120 C432,330 300,560 366,720 S432,960 366,1010" fill="none" stroke="#46506B" stroke-width="5" stroke-linecap="round" opacity=".75"/><path d="M452,120 C563,330 341,560 452,720 S563,960 452,1010" fill="none" stroke="#C7D8E4" stroke-width="8" stroke-linecap="round" opacity=".75"/><path d="M534,120 C644,330 424,560 534,720 S644,960 534,1010" fill="none" stroke="#C7D8E4" stroke-width="11" stroke-linecap="round" opacity=".75"/><path d="M603,120 C667,330 539,560 603,720 S667,960 603,1010" fill="none" stroke="#46506B" stroke-width="5" stroke-linecap="round" opacity=".75"/><path d="M680,120 C750,330 610,560 680,720 S750,960 680,1010" fill="none" stroke="#C7D8E4" stroke-width="8" stroke-linecap="round" opacity=".75"/><path d="M772,120 C876,330 668,560 772,720 S876,960 772,1010" fill="none" stroke="#C7D8E4" stroke-width="11" stroke-linecap="round" opacity=".75"/><circle cx="368" cy="326" r="22" fill="#D2364E"/></g><text x="450" y="1060" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#46506B" opacity=".5">HAIR ACADEMY</text></svg>
+diff --git a/static/images/academy/course-makeup.svg b/static/images/academy/course-makeup.svg
+new file mode 100644
+index 0000000..512c607
+--- /dev/null
++++ b/static/images/academy/course-makeup.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1100" preserveAspectRatio="xMidYMid slice" role="img" aria-label="MAKEUP ARTISTRY"><rect width="900" height="1100" fill="#EAD9DC"/><g transform="translate(0,0) scale(1.000)"><path d="M150,432 Q320,292 450,382 Q320,352 150,452Z" fill="#1F2740"/><path d="M750,432 Q580,292 450,382 Q580,352 750,452Z" fill="#1F2740" opacity=".85"/><path d="M290,770 Q370,700 450,735 Q530,700 610,770 Q450,900 290,770Z" fill="#8FB2C9"/><path d="M290,770 Q450,800 610,770" stroke="#EAD9DC" stroke-width="5" fill="none" opacity=".7"/><circle cx="450" cy="580" r="190" fill="none" stroke="#D9A6B0" stroke-width="3" stroke-dasharray="4 14" opacity=".8"/></g><text x="450" y="1060" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#1F2740" opacity=".5">MAKEUP ARTISTRY</text></svg>
+diff --git a/static/images/academy/course-skin.svg b/static/images/academy/course-skin.svg
+new file mode 100644
+index 0000000..748bec5
+--- /dev/null
++++ b/static/images/academy/course-skin.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1100" preserveAspectRatio="xMidYMid slice" role="img" aria-label="SKIN SCIENCE"><rect width="900" height="1100" fill="#E3ECF2"/><g transform="translate(0,0) scale(1.000)"><circle cx="487" cy="500" r="330" fill="#8FB2C9" opacity="0.30"/><circle cx="487" cy="500" r="250" fill="#E3ECF2" opacity="0.50"/><circle cx="487" cy="500" r="170" fill="#8FB2C9" opacity="0.70"/><path transform="translate(487,480) scale(2.4)" d="M0,-60 C30,-20 45,5 45,30 A45,45 0 0 1 -45,30 C-45,5 -30,-20 0,-60Z" fill="#D2364E" opacity=".9"/><path transform="translate(297,620) scale(1.2)" d="M0,-60 C30,-20 45,5 45,30 A45,45 0 0 1 -45,30 C-45,5 -30,-20 0,-60Z" fill="#1F2740" opacity=".9"/><path transform="translate(687,350) scale(1.0)" d="M0,-60 C30,-20 45,5 45,30 A45,45 0 0 1 -45,30 C-45,5 -30,-20 0,-60Z" fill="#1F2740" opacity=".9"/><path transform="translate(637,710) scale(0.8)" d="M0,-60 C30,-20 45,5 45,30 A45,45 0 0 1 -45,30 C-45,5 -30,-20 0,-60Z" fill="#8FB2C9" opacity=".9"/></g><text x="450" y="1060" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#1F2740" opacity=".5">SKIN SCIENCE</text></svg>
+diff --git a/static/images/academy/hero.svg b/static/images/academy/hero.svg
+new file mode 100644
+index 0000000..ef53efe
+--- /dev/null
++++ b/static/images/academy/hero.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" preserveAspectRatio="xMidYMid slice" role="img" aria-label="DQ ACADEMY"><rect width="1200" height="900" fill="#E3ECF2"/><g transform="translate(232,0) scale(0.818)"><path d="M450,690 L170,650 L170,870 L450,910Z" fill="#E3ECF2" stroke="#1F2740" stroke-width="5" stroke-linejoin="round"/><path d="M450,690 L730,650 L730,870 L450,910Z" fill="#8FB2C9" stroke="#1F2740" stroke-width="5" stroke-linejoin="round"/><path d="M215,700 L410,725" stroke="#1F2740" stroke-width="3" opacity=".4"/><path d="M685,700 L490,725" stroke="#1F2740" stroke-width="3" opacity=".4"/><path d="M215,738 L410,763" stroke="#1F2740" stroke-width="3" opacity=".4"/><path d="M685,738 L490,763" stroke="#1F2740" stroke-width="3" opacity=".4"/><path d="M215,776 L410,801" stroke="#1F2740" stroke-width="3" opacity=".4"/><path d="M685,776 L490,801" stroke="#1F2740" stroke-width="3" opacity=".4"/><path d="M215,814 L410,839" stroke="#1F2740" stroke-width="3" opacity=".4"/><path d="M685,814 L490,839" stroke="#1F2740" stroke-width="3" opacity=".4"/><path d="M450,250 L700,360 L450,470 L200,360Z" fill="#1F2740"/><path d="M320,420 V510 Q450,580 580,510 V420 L450,470Z" fill="#8FB2C9" stroke="#1F2740" stroke-width="4"/><path d="M700,360 V500" stroke="#D2364E" stroke-width="6"/><circle cx="700" cy="515" r="16" fill="#D2364E"/></g><text x="600" y="860" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#1F2740" opacity=".5">DQ ACADEMY</text></svg>
+diff --git a/static/images/categories/academy.svg b/static/images/categories/academy.svg
+new file mode 100644
+index 0000000..072235c
+--- /dev/null
++++ b/static/images/categories/academy.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1100" preserveAspectRatio="xMidYMid slice" role="img" aria-label="ACADEMY"><rect width="900" height="1100" fill="#1F2740"/><g transform="translate(0,0) scale(1.000)"><path d="M450,690 L170,650 L170,870 L450,910Z" fill="#1F2740" stroke="#8FB2C9" stroke-width="5" stroke-linejoin="round"/><path d="M450,690 L730,650 L730,870 L450,910Z" fill="#46506B" stroke="#8FB2C9" stroke-width="5" stroke-linejoin="round"/><path d="M215,700 L410,725" stroke="#8FB2C9" stroke-width="3" opacity=".4"/><path d="M685,700 L490,725" stroke="#8FB2C9" stroke-width="3" opacity=".4"/><path d="M215,738 L410,763" stroke="#8FB2C9" stroke-width="3" opacity=".4"/><path d="M685,738 L490,763" stroke="#8FB2C9" stroke-width="3" opacity=".4"/><path d="M215,776 L410,801" stroke="#8FB2C9" stroke-width="3" opacity=".4"/><path d="M685,776 L490,801" stroke="#8FB2C9" stroke-width="3" opacity=".4"/><path d="M215,814 L410,839" stroke="#8FB2C9" stroke-width="3" opacity=".4"/><path d="M685,814 L490,839" stroke="#8FB2C9" stroke-width="3" opacity=".4"/><path d="M450,250 L700,360 L450,470 L200,360Z" fill="#8FB2C9"/><path d="M320,420 V510 Q450,580 580,510 V420 L450,470Z" fill="#46506B" stroke="#8FB2C9" stroke-width="4"/><path d="M700,360 V500" stroke="#D2364E" stroke-width="6"/><circle cx="700" cy="515" r="16" fill="#D2364E"/></g><text x="450" y="1060" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#8FB2C9" opacity=".5">ACADEMY</text></svg>
+diff --git a/static/images/categories/bridal-makeup.svg b/static/images/categories/bridal-makeup.svg
+new file mode 100644
+index 0000000..750d555
+--- /dev/null
++++ b/static/images/categories/bridal-makeup.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1100" preserveAspectRatio="xMidYMid slice" role="img" aria-label="BRIDAL MAKEUP"><rect width="900" height="1100" fill="#DDE7E2"/><g transform="translate(0,0) scale(1.000)"><path d="M190,930 V520 A260,260 0 0 1 710,520 V930Z" fill="#7C9A8E" opacity=".7"/><path d="M250,930 V520 A200,200 0 0 1 650,520 V930Z" fill="#DDE7E2" opacity=".7"/><path d="M450,300 Q90,620 -10,930" stroke="#1F2740" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q180,620 105,930" stroke="#1F2740" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q270,620 220,930" stroke="#1F2740" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q360,620 335,930" stroke="#1F2740" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q450,620 450,930" stroke="#1F2740" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q540,620 565,930" stroke="#1F2740" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q630,620 680,930" stroke="#1F2740" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q720,620 795,930" stroke="#1F2740" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q810,620 910,930" stroke="#1F2740" stroke-width="2.5" fill="none" opacity=".55"/><path transform="translate(480,238) scale(0.97)" d="M0,-24 L6,-6 L24,0 L6,6 L0,24 L-6,6 L-24,0 L-6,-6Z" fill="#F7F9FB"/><path transform="translate(550,208) scale(0.68)" d="M0,-24 L6,-6 L24,0 L6,6 L0,24 L-6,6 L-24,0 L-6,-6Z" fill="#F7F9FB"/><path transform="translate(242,348) scale(0.87)" d="M0,-24 L6,-6 L24,0 L6,6 L0,24 L-6,6 L-24,0 L-6,-6Z" fill="#F7F9FB"/><path transform="translate(558,398) scale(1.02)" d="M0,-24 L6,-6 L24,0 L6,6 L0,24 L-6,6 L-24,0 L-6,-6Z" fill="#F7F9FB"/></g><text x="450" y="1060" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#1F2740" opacity=".5">BRIDAL MAKEUP</text></svg>
+diff --git a/static/images/categories/hair-care.svg b/static/images/categories/hair-care.svg
+new file mode 100644
+index 0000000..9d1e316
+--- /dev/null
++++ b/static/images/categories/hair-care.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1100" preserveAspectRatio="xMidYMid slice" role="img" aria-label="HAIR CARE"><rect width="900" height="1100" fill="#F7F9FB"/><g transform="translate(0,0) scale(1.000)"><path d="M124,120 C211,330 37,560 124,720 S211,960 124,1010" fill="none" stroke="#46506B" stroke-width="5" stroke-linecap="round" opacity=".75"/><path d="M200,120 C297,330 103,560 200,720 S297,960 200,1010" fill="none" stroke="#C7D8E4" stroke-width="8" stroke-linecap="round" opacity=".75"/><path d="M290,120 C407,330 173,560 290,720 S407,960 290,1010" fill="none" stroke="#C7D8E4" stroke-width="11" stroke-linecap="round" opacity=".75"/><path d="M379,120 C463,330 295,560 379,720 S463,960 379,1010" fill="none" stroke="#46506B" stroke-width="5" stroke-linecap="round" opacity=".75"/><path d="M441,120 C527,330 355,560 441,720 S527,960 441,1010" fill="none" stroke="#C7D8E4" stroke-width="8" stroke-linecap="round" opacity=".75"/><path d="M538,120 C637,330 439,560 538,720 S637,960 538,1010" fill="none" stroke="#C7D8E4" stroke-width="11" stroke-linecap="round" opacity=".75"/><path d="M602,120 C718,330 486,560 602,720 S718,960 602,1010" fill="none" stroke="#46506B" stroke-width="5" stroke-linecap="round" opacity=".75"/><path d="M692,120 C772,330 612,560 692,720 S772,960 692,1010" fill="none" stroke="#C7D8E4" stroke-width="8" stroke-linecap="round" opacity=".75"/><path d="M769,120 C888,330 650,560 769,720 S888,960 769,1010" fill="none" stroke="#C7D8E4" stroke-width="11" stroke-linecap="round" opacity=".75"/><circle cx="271" cy="591" r="22" fill="#D2364E"/></g><text x="450" y="1060" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#46506B" opacity=".5">HAIR CARE</text></svg>
+diff --git a/static/images/categories/pmu.svg b/static/images/categories/pmu.svg
+new file mode 100644
+index 0000000..046b2bf
+--- /dev/null
++++ b/static/images/categories/pmu.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1100" preserveAspectRatio="xMidYMid slice" role="img" aria-label="PMU"><rect width="900" height="1100" fill="#EAD9DC"/><g transform="translate(0,0) scale(1.000)"><path d="M150,446 Q320,306 450,396 Q320,366 150,466Z" fill="#1F2740"/><path d="M750,446 Q580,306 450,396 Q580,366 750,466Z" fill="#1F2740" opacity=".85"/><path d="M290,770 Q370,700 450,735 Q530,700 610,770 Q450,900 290,770Z" fill="#8FB2C9"/><path d="M290,770 Q450,800 610,770" stroke="#EAD9DC" stroke-width="5" fill="none" opacity=".7"/><circle cx="450" cy="580" r="190" fill="none" stroke="#D9A6B0" stroke-width="3" stroke-dasharray="4 14" opacity=".8"/></g><text x="450" y="1060" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#1F2740" opacity=".5">PMU</text></svg>
+diff --git a/static/images/categories/skin-care.svg b/static/images/categories/skin-care.svg
+new file mode 100644
+index 0000000..103a817
+--- /dev/null
++++ b/static/images/categories/skin-care.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1100" preserveAspectRatio="xMidYMid slice" role="img" aria-label="SKIN CARE"><rect width="900" height="1100" fill="#E3ECF2"/><g transform="translate(0,0) scale(1.000)"><circle cx="428" cy="500" r="330" fill="#8FB2C9" opacity="0.30"/><circle cx="428" cy="500" r="250" fill="#E3ECF2" opacity="0.50"/><circle cx="428" cy="500" r="170" fill="#8FB2C9" opacity="0.70"/><path transform="translate(428,480) scale(2.4)" d="M0,-60 C30,-20 45,5 45,30 A45,45 0 0 1 -45,30 C-45,5 -30,-20 0,-60Z" fill="#D2364E" opacity=".9"/><path transform="translate(238,620) scale(1.2)" d="M0,-60 C30,-20 45,5 45,30 A45,45 0 0 1 -45,30 C-45,5 -30,-20 0,-60Z" fill="#1F2740" opacity=".9"/><path transform="translate(628,350) scale(1.0)" d="M0,-60 C30,-20 45,5 45,30 A45,45 0 0 1 -45,30 C-45,5 -30,-20 0,-60Z" fill="#1F2740" opacity=".9"/><path transform="translate(578,710) scale(0.8)" d="M0,-60 C30,-20 45,5 45,30 A45,45 0 0 1 -45,30 C-45,5 -30,-20 0,-60Z" fill="#8FB2C9" opacity=".9"/></g><text x="450" y="1060" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#1F2740" opacity=".5">SKIN CARE</text></svg>
+diff --git a/static/images/credits.md b/static/images/credits.md
+new file mode 100644
+index 0000000..d78cdf6
+--- /dev/null
++++ b/static/images/credits.md
+@@ -0,0 +1,50 @@
++# Image credits
++
++Every slot below is currently **placeholder artwork** generated by `python manage.py build_placeholder_art`.
++When you add a real photo, save it next to the SVG with the same name (for example `services/signature-hydra-facial.jpg`),
++then fill in its row. Do not add a photo here unless its licence allows commercial use on a business website.
++
++Reminders (check the current terms on the site before you download):
++- Unsplash licence: https://unsplash.com/license
++- Pexels licence: https://www.pexels.com/license/
++- Never use photos of identifiable real people for staff or client slots unless you have their written permission.
++
++| Slot (file without extension) | Aspect | Status | Source URL | Photographer | Licence | Date added |
++|---|---|---|---|---|---|---|
++| `categories/skin-care` | 9:11 | placeholder | | | | |
++| `categories/hair-care` | 9:11 | placeholder | | | | |
++| `categories/pmu` | 9:11 | placeholder | | | | |
++| `categories/bridal-makeup` | 9:11 | placeholder | | | | |
++| `categories/academy` | 9:11 | placeholder | | | | |
++| `services/signature-hydra-facial` | 9:11 | placeholder | | | | |
++| `services/brightening-glow-facial` | 9:11 | placeholder | | | | |
++| `services/acne-clarity-treatment` | 9:11 | placeholder | | | | |
++| `services/haircut-and-styling` | 9:11 | placeholder | | | | |
++| `services/keratin-smoothing` | 9:11 | placeholder | | | | |
++| `services/hair-spa-repair` | 9:11 | placeholder | | | | |
++| `services/global-colour` | 9:11 | placeholder | | | | |
++| `services/microblading-brows` | 9:11 | placeholder | | | | |
++| `services/lip-blush` | 9:11 | placeholder | | | | |
++| `services/bridal-makeup-trial` | 9:11 | placeholder | | | | |
++| `services/bridal-makeup-wedding-day` | 9:11 | placeholder | | | | |
++| `services/professional-makeup-course` | 9:11 | placeholder | | | | |
++| `staff/dhanya-q` | 4:5 | placeholder | | | | |
++| `staff/meenakshi-r` | 4:5 | placeholder | | | | |
++| `staff/priya-s` | 4:5 | placeholder | | | | |
++| `staff/kavya-m` | 4:5 | placeholder | | | | |
++| `staff/default` | 4:5 | placeholder | | | | |
++| `gallery/hair` | 9:11 | placeholder | | | | |
++| `gallery/skin` | 9:11 | placeholder | | | | |
++| `gallery/bridal` | 9:11 | placeholder | | | | |
++| `gallery/pmu` | 9:11 | placeholder | | | | |
++| `gallery/before` | 9:11 | placeholder | | | | |
++| `academy/hero` | 4:3 | placeholder | | | | |
++| `academy/classroom` | 4:3 | placeholder | | | | |
++| `academy/certificate` | 4:3 | placeholder | | | | |
++| `academy/course-makeup` | 9:11 | placeholder | | | | |
++| `academy/course-hair` | 9:11 | placeholder | | | | |
++| `academy/course-skin` | 9:11 | placeholder | | | | |
++| `academy/course-bridal` | 9:11 | placeholder | | | | |
++| `public/salon-interior` | 4:3 | placeholder | | | | |
++| `public/about-story` | 4:3 | placeholder | | | | |
++| `ui/placeholder` | 9:11 | placeholder | | | | |
+diff --git a/static/images/gallery/before.svg b/static/images/gallery/before.svg
+new file mode 100644
+index 0000000..fcdb2e7
+--- /dev/null
++++ b/static/images/gallery/before.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1100" preserveAspectRatio="xMidYMid slice" role="img" aria-label="BEFORE"><rect width="900" height="1100" fill="#E4E6E9"/><g transform="translate(0,0) scale(1.000)"><path d="M133,120 C226,330 40,560 133,720 S226,960 133,1010" fill="none" stroke="#7A7F87" stroke-width="5" stroke-linecap="round" opacity=".75"/><path d="M209,120 C326,330 92,560 209,720 S326,960 209,1010" fill="none" stroke="#BFC4C9" stroke-width="8" stroke-linecap="round" opacity=".75"/><path d="M298,120 C400,330 196,560 298,720 S400,960 298,1010" fill="none" stroke="#BFC4C9" stroke-width="11" stroke-linecap="round" opacity=".75"/><path d="M372,120 C469,330 275,560 372,720 S469,960 372,1010" fill="none" stroke="#7A7F87" stroke-width="5" stroke-linecap="round" opacity=".75"/><path d="M457,120 C524,330 390,560 457,720 S524,960 457,1010" fill="none" stroke="#BFC4C9" stroke-width="8" stroke-linecap="round" opacity=".75"/><path d="M521,120 C597,330 445,560 521,720 S597,960 521,1010" fill="none" stroke="#BFC4C9" stroke-width="11" stroke-linecap="round" opacity=".75"/><path d="M608,120 C707,330 509,560 608,720 S707,960 608,1010" fill="none" stroke="#7A7F87" stroke-width="5" stroke-linecap="round" opacity=".75"/><path d="M692,120 C766,330 618,560 692,720 S766,960 692,1010" fill="none" stroke="#BFC4C9" stroke-width="8" stroke-linecap="round" opacity=".75"/><path d="M767,120 C860,330 674,560 767,720 S860,960 767,1010" fill="none" stroke="#BFC4C9" stroke-width="11" stroke-linecap="round" opacity=".75"/><circle cx="559" cy="521" r="22" fill="#9AA0A8"/></g><text x="450" y="1060" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#7A7F87" opacity=".5">BEFORE</text></svg>
+diff --git a/static/images/gallery/bridal.svg b/static/images/gallery/bridal.svg
+new file mode 100644
+index 0000000..5ee5deb
+--- /dev/null
++++ b/static/images/gallery/bridal.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1100" preserveAspectRatio="xMidYMid slice" role="img" aria-label="BRIDAL · GALLERY"><rect width="900" height="1100" fill="#F7F9FB"/><g transform="translate(0,0) scale(1.000)"><path d="M190,930 V520 A260,260 0 0 1 710,520 V930Z" fill="#C7D8E4" opacity=".7"/><path d="M250,930 V520 A200,200 0 0 1 650,520 V930Z" fill="#F7F9FB" opacity=".7"/><path d="M450,300 Q90,620 -10,930" stroke="#46506B" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q180,620 105,930" stroke="#46506B" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q270,620 220,930" stroke="#46506B" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q360,620 335,930" stroke="#46506B" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q450,620 450,930" stroke="#46506B" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q540,620 565,930" stroke="#46506B" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q630,620 680,930" stroke="#46506B" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q720,620 795,930" stroke="#46506B" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q810,620 910,930" stroke="#46506B" stroke-width="2.5" fill="none" opacity=".55"/><path transform="translate(679,199) scale(1.19)" d="M0,-24 L6,-6 L24,0 L6,6 L0,24 L-6,6 L-24,0 L-6,-6Z" fill="#D2364E"/><path transform="translate(543,235) scale(0.64)" d="M0,-24 L6,-6 L24,0 L6,6 L0,24 L-6,6 L-24,0 L-6,-6Z" fill="#D2364E"/><path transform="translate(667,362) scale(1.12)" d="M0,-24 L6,-6 L24,0 L6,6 L0,24 L-6,6 L-24,0 L-6,-6Z" fill="#D2364E"/><path transform="translate(613,338) scale(0.79)" d="M0,-24 L6,-6 L24,0 L6,6 L0,24 L-6,6 L-24,0 L-6,-6Z" fill="#D2364E"/></g><text x="450" y="1060" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#46506B" opacity=".5">BRIDAL · GALLERY</text></svg>
+diff --git a/static/images/gallery/hair.svg b/static/images/gallery/hair.svg
+new file mode 100644
+index 0000000..91d89d9
+--- /dev/null
++++ b/static/images/gallery/hair.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1100" preserveAspectRatio="xMidYMid slice" role="img" aria-label="HAIR · GALLERY"><rect width="900" height="1100" fill="#EAD9DC"/><g transform="translate(0,0) scale(1.000)"><path d="M130,120 C236,330 24,560 130,720 S236,960 130,1010" fill="none" stroke="#1F2740" stroke-width="5" stroke-linecap="round" opacity=".75"/><path d="M209,120 C278,330 140,560 209,720 S278,960 209,1010" fill="none" stroke="#D9A6B0" stroke-width="8" stroke-linecap="round" opacity=".75"/><path d="M291,120 C367,330 215,560 291,720 S367,960 291,1010" fill="none" stroke="#D9A6B0" stroke-width="11" stroke-linecap="round" opacity=".75"/><path d="M362,120 C452,330 272,560 362,720 S452,960 362,1010" fill="none" stroke="#1F2740" stroke-width="5" stroke-linecap="round" opacity=".75"/><path d="M459,120 C568,330 350,560 459,720 S568,960 459,1010" fill="none" stroke="#D9A6B0" stroke-width="8" stroke-linecap="round" opacity=".75"/><path d="M529,120 C625,330 433,560 529,720 S625,960 529,1010" fill="none" stroke="#D9A6B0" stroke-width="11" stroke-linecap="round" opacity=".75"/><path d="M607,120 C722,330 492,560 607,720 S722,960 607,1010" fill="none" stroke="#1F2740" stroke-width="5" stroke-linecap="round" opacity=".75"/><path d="M700,120 C806,330 594,560 700,720 S806,960 700,1010" fill="none" stroke="#D9A6B0" stroke-width="8" stroke-linecap="round" opacity=".75"/><path d="M777,120 C849,330 705,560 777,720 S849,960 777,1010" fill="none" stroke="#D9A6B0" stroke-width="11" stroke-linecap="round" opacity=".75"/><circle cx="274" cy="461" r="22" fill="#8FB2C9"/></g><text x="450" y="1060" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#1F2740" opacity=".5">HAIR · GALLERY</text></svg>
+diff --git a/static/images/gallery/pmu.svg b/static/images/gallery/pmu.svg
+new file mode 100644
+index 0000000..720497c
+--- /dev/null
++++ b/static/images/gallery/pmu.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1100" preserveAspectRatio="xMidYMid slice" role="img" aria-label="PMU · GALLERY"><rect width="900" height="1100" fill="#E3ECF2"/><g transform="translate(0,0) scale(1.000)"><path d="M150,428 Q320,288 450,378 Q320,348 150,448Z" fill="#1F2740"/><path d="M750,428 Q580,288 450,378 Q580,348 750,448Z" fill="#1F2740" opacity=".85"/><path d="M290,770 Q370,700 450,735 Q530,700 610,770 Q450,900 290,770Z" fill="#D2364E"/><path d="M290,770 Q450,800 610,770" stroke="#E3ECF2" stroke-width="5" fill="none" opacity=".7"/><circle cx="450" cy="580" r="190" fill="none" stroke="#8FB2C9" stroke-width="3" stroke-dasharray="4 14" opacity=".8"/></g><text x="450" y="1060" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#1F2740" opacity=".5">PMU · GALLERY</text></svg>
+diff --git a/static/images/gallery/skin.svg b/static/images/gallery/skin.svg
+new file mode 100644
+index 0000000..9457d12
+--- /dev/null
++++ b/static/images/gallery/skin.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1100" preserveAspectRatio="xMidYMid slice" role="img" aria-label="SKIN · GALLERY"><rect width="900" height="1100" fill="#1F2740"/><g transform="translate(0,0) scale(1.000)"><circle cx="469" cy="500" r="330" fill="#46506B" opacity="0.30"/><circle cx="469" cy="500" r="250" fill="#1F2740" opacity="0.50"/><circle cx="469" cy="500" r="170" fill="#46506B" opacity="0.70"/><path transform="translate(469,480) scale(2.4)" d="M0,-60 C30,-20 45,5 45,30 A45,45 0 0 1 -45,30 C-45,5 -30,-20 0,-60Z" fill="#D2364E" opacity=".9"/><path transform="translate(279,620) scale(1.2)" d="M0,-60 C30,-20 45,5 45,30 A45,45 0 0 1 -45,30 C-45,5 -30,-20 0,-60Z" fill="#8FB2C9" opacity=".9"/><path transform="translate(669,350) scale(1.0)" d="M0,-60 C30,-20 45,5 45,30 A45,45 0 0 1 -45,30 C-45,5 -30,-20 0,-60Z" fill="#8FB2C9" opacity=".9"/><path transform="translate(619,710) scale(0.8)" d="M0,-60 C30,-20 45,5 45,30 A45,45 0 0 1 -45,30 C-45,5 -30,-20 0,-60Z" fill="#46506B" opacity=".9"/></g><text x="450" y="1060" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#8FB2C9" opacity=".5">SKIN · GALLERY</text></svg>
+diff --git a/static/images/public/about-story.svg b/static/images/public/about-story.svg
+new file mode 100644
+index 0000000..356dc10
+--- /dev/null
++++ b/static/images/public/about-story.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" preserveAspectRatio="xMidYMid slice" role="img" aria-label="OUR STORY"><rect width="1200" height="900" fill="#EAD9DC"/><g transform="translate(232,0) scale(0.818)"><circle cx="453" cy="500" r="330" fill="#D9A6B0" opacity="0.30"/><circle cx="453" cy="500" r="250" fill="#EAD9DC" opacity="0.50"/><circle cx="453" cy="500" r="170" fill="#D9A6B0" opacity="0.70"/><path transform="translate(453,480) scale(2.4)" d="M0,-60 C30,-20 45,5 45,30 A45,45 0 0 1 -45,30 C-45,5 -30,-20 0,-60Z" fill="#8FB2C9" opacity=".9"/><path transform="translate(263,620) scale(1.2)" d="M0,-60 C30,-20 45,5 45,30 A45,45 0 0 1 -45,30 C-45,5 -30,-20 0,-60Z" fill="#1F2740" opacity=".9"/><path transform="translate(653,350) scale(1.0)" d="M0,-60 C30,-20 45,5 45,30 A45,45 0 0 1 -45,30 C-45,5 -30,-20 0,-60Z" fill="#1F2740" opacity=".9"/><path transform="translate(603,710) scale(0.8)" d="M0,-60 C30,-20 45,5 45,30 A45,45 0 0 1 -45,30 C-45,5 -30,-20 0,-60Z" fill="#D9A6B0" opacity=".9"/></g><text x="600" y="860" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#1F2740" opacity=".5">OUR STORY</text></svg>
+diff --git a/static/images/hero-portrait.jpg b/static/images/public/hero-portrait.jpg
+similarity index 100%
+rename from static/images/hero-portrait.jpg
+rename to static/images/public/hero-portrait.jpg
+diff --git a/static/images/public/salon-interior.svg b/static/images/public/salon-interior.svg
+new file mode 100644
+index 0000000..b7027a4
+--- /dev/null
++++ b/static/images/public/salon-interior.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" preserveAspectRatio="xMidYMid slice" role="img" aria-label="SALON INTERIOR"><rect width="1200" height="900" fill="#F7F9FB"/><g transform="translate(232,0) scale(0.818)"><path d="M190,930 V520 A260,260 0 0 1 710,520 V930Z" fill="#C7D8E4" opacity=".7"/><path d="M250,930 V520 A200,200 0 0 1 650,520 V930Z" fill="#F7F9FB" opacity=".7"/><path d="M450,300 Q90,620 -10,930" stroke="#46506B" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q180,620 105,930" stroke="#46506B" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q270,620 220,930" stroke="#46506B" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q360,620 335,930" stroke="#46506B" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q450,620 450,930" stroke="#46506B" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q540,620 565,930" stroke="#46506B" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q630,620 680,930" stroke="#46506B" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q720,620 795,930" stroke="#46506B" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q810,620 910,930" stroke="#46506B" stroke-width="2.5" fill="none" opacity=".55"/><path transform="translate(560,246) scale(0.99)" d="M0,-24 L6,-6 L24,0 L6,6 L0,24 L-6,6 L-24,0 L-6,-6Z" fill="#D2364E"/><path transform="translate(414,448) scale(0.67)" d="M0,-24 L6,-6 L24,0 L6,6 L0,24 L-6,6 L-24,0 L-6,-6Z" fill="#D2364E"/><path transform="translate(305,456) scale(0.89)" d="M0,-24 L6,-6 L24,0 L6,6 L0,24 L-6,6 L-24,0 L-6,-6Z" fill="#D2364E"/><path transform="translate(240,194) scale(1.02)" d="M0,-24 L6,-6 L24,0 L6,6 L0,24 L-6,6 L-24,0 L-6,-6Z" fill="#D2364E"/></g><text x="600" y="860" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#46506B" opacity=".5">SALON INTERIOR</text></svg>
+diff --git a/static/images/services/acne-clarity-treatment.svg b/static/images/services/acne-clarity-treatment.svg
+new file mode 100644
+index 0000000..3bc58ab
+--- /dev/null
++++ b/static/images/services/acne-clarity-treatment.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1100" preserveAspectRatio="xMidYMid slice" role="img" aria-label="ACNE CLARITY TREATMENT"><rect width="900" height="1100" fill="#F7F9FB"/><g transform="translate(0,0) scale(1.000)"><circle cx="422" cy="500" r="330" fill="#C7D8E4" opacity="0.30"/><circle cx="422" cy="500" r="250" fill="#F7F9FB" opacity="0.50"/><circle cx="422" cy="500" r="170" fill="#C7D8E4" opacity="0.70"/><path transform="translate(422,480) scale(2.4)" d="M0,-60 C30,-20 45,5 45,30 A45,45 0 0 1 -45,30 C-45,5 -30,-20 0,-60Z" fill="#D2364E" opacity=".9"/><path transform="translate(232,620) scale(1.2)" d="M0,-60 C30,-20 45,5 45,30 A45,45 0 0 1 -45,30 C-45,5 -30,-20 0,-60Z" fill="#46506B" opacity=".9"/><path transform="translate(622,350) scale(1.0)" d="M0,-60 C30,-20 45,5 45,30 A45,45 0 0 1 -45,30 C-45,5 -30,-20 0,-60Z" fill="#46506B" opacity=".9"/><path transform="translate(572,710) scale(0.8)" d="M0,-60 C30,-20 45,5 45,30 A45,45 0 0 1 -45,30 C-45,5 -30,-20 0,-60Z" fill="#C7D8E4" opacity=".9"/></g><text x="450" y="1060" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#46506B" opacity=".5">ACNE CLARITY TREATMENT</text></svg>
+diff --git a/static/images/services/bridal-makeup-trial.svg b/static/images/services/bridal-makeup-trial.svg
+new file mode 100644
+index 0000000..74f38c4
+--- /dev/null
++++ b/static/images/services/bridal-makeup-trial.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1100" preserveAspectRatio="xMidYMid slice" role="img" aria-label="BRIDAL MAKEUP TRIAL"><rect width="900" height="1100" fill="#F7F9FB"/><g transform="translate(0,0) scale(1.000)"><path d="M190,930 V520 A260,260 0 0 1 710,520 V930Z" fill="#C7D8E4" opacity=".7"/><path d="M250,930 V520 A200,200 0 0 1 650,520 V930Z" fill="#F7F9FB" opacity=".7"/><path d="M450,300 Q90,620 -10,930" stroke="#46506B" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q180,620 105,930" stroke="#46506B" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q270,620 220,930" stroke="#46506B" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q360,620 335,930" stroke="#46506B" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q450,620 450,930" stroke="#46506B" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q540,620 565,930" stroke="#46506B" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q630,620 680,930" stroke="#46506B" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q720,620 795,930" stroke="#46506B" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q810,620 910,930" stroke="#46506B" stroke-width="2.5" fill="none" opacity=".55"/><path transform="translate(473,208) scale(0.76)" d="M0,-24 L6,-6 L24,0 L6,6 L0,24 L-6,6 L-24,0 L-6,-6Z" fill="#D2364E"/><path transform="translate(490,356) scale(1.20)" d="M0,-24 L6,-6 L24,0 L6,6 L0,24 L-6,6 L-24,0 L-6,-6Z" fill="#D2364E"/><path transform="translate(354,477) scale(0.96)" d="M0,-24 L6,-6 L24,0 L6,6 L0,24 L-6,6 L-24,0 L-6,-6Z" fill="#D2364E"/><path transform="translate(268,343) scale(1.12)" d="M0,-24 L6,-6 L24,0 L6,6 L0,24 L-6,6 L-24,0 L-6,-6Z" fill="#D2364E"/></g><text x="450" y="1060" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#46506B" opacity=".5">BRIDAL MAKEUP TRIAL</text></svg>
+diff --git a/static/images/services/bridal-makeup-wedding-day.svg b/static/images/services/bridal-makeup-wedding-day.svg
+new file mode 100644
+index 0000000..c4b3e56
+--- /dev/null
++++ b/static/images/services/bridal-makeup-wedding-day.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1100" preserveAspectRatio="xMidYMid slice" role="img" aria-label="BRIDAL MAKEUP (WEDDING DAY)"><rect width="900" height="1100" fill="#EAD9DC"/><g transform="translate(0,0) scale(1.000)"><path d="M190,930 V520 A260,260 0 0 1 710,520 V930Z" fill="#D9A6B0" opacity=".7"/><path d="M250,930 V520 A200,200 0 0 1 650,520 V930Z" fill="#EAD9DC" opacity=".7"/><path d="M450,300 Q90,620 -10,930" stroke="#1F2740" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q180,620 105,930" stroke="#1F2740" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q270,620 220,930" stroke="#1F2740" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q360,620 335,930" stroke="#1F2740" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q450,620 450,930" stroke="#1F2740" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q540,620 565,930" stroke="#1F2740" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q630,620 680,930" stroke="#1F2740" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q720,620 795,930" stroke="#1F2740" stroke-width="2.5" fill="none" opacity=".55"/><path d="M450,300 Q810,620 910,930" stroke="#1F2740" stroke-width="2.5" fill="none" opacity=".55"/><path transform="translate(231,430) scale(0.80)" d="M0,-24 L6,-6 L24,0 L6,6 L0,24 L-6,6 L-24,0 L-6,-6Z" fill="#8FB2C9"/><path transform="translate(385,462) scale(0.69)" d="M0,-24 L6,-6 L24,0 L6,6 L0,24 L-6,6 L-24,0 L-6,-6Z" fill="#8FB2C9"/><path transform="translate(539,367) scale(1.09)" d="M0,-24 L6,-6 L24,0 L6,6 L0,24 L-6,6 L-24,0 L-6,-6Z" fill="#8FB2C9"/><path transform="translate(173,340) scale(1.15)" d="M0,-24 L6,-6 L24,0 L6,6 L0,24 L-6,6 L-24,0 L-6,-6Z" fill="#8FB2C9"/></g><text x="450" y="1060" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#1F2740" opacity=".5">BRIDAL MAKEUP (WEDDING DAY)</text></svg>
+diff --git a/static/images/services/brightening-glow-facial.svg b/static/images/services/brightening-glow-facial.svg
+new file mode 100644
+index 0000000..0242a69
+--- /dev/null
++++ b/static/images/services/brightening-glow-facial.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1100" preserveAspectRatio="xMidYMid slice" role="img" aria-label="BRIGHTENING GLOW FACIAL"><rect width="900" height="1100" fill="#1F2740"/><g transform="translate(0,0) scale(1.000)"><circle cx="446" cy="500" r="330" fill="#46506B" opacity="0.30"/><circle cx="446" cy="500" r="250" fill="#1F2740" opacity="0.50"/><circle cx="446" cy="500" r="170" fill="#46506B" opacity="0.70"/><path transform="translate(446,480) scale(2.4)" d="M0,-60 C30,-20 45,5 45,30 A45,45 0 0 1 -45,30 C-45,5 -30,-20 0,-60Z" fill="#D2364E" opacity=".9"/><path transform="translate(256,620) scale(1.2)" d="M0,-60 C30,-20 45,5 45,30 A45,45 0 0 1 -45,30 C-45,5 -30,-20 0,-60Z" fill="#8FB2C9" opacity=".9"/><path transform="translate(646,350) scale(1.0)" d="M0,-60 C30,-20 45,5 45,30 A45,45 0 0 1 -45,30 C-45,5 -30,-20 0,-60Z" fill="#8FB2C9" opacity=".9"/><path transform="translate(596,710) scale(0.8)" d="M0,-60 C30,-20 45,5 45,30 A45,45 0 0 1 -45,30 C-45,5 -30,-20 0,-60Z" fill="#46506B" opacity=".9"/></g><text x="450" y="1060" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#8FB2C9" opacity=".5">BRIGHTENING GLOW FACIAL</text></svg>
+diff --git a/static/images/services/global-colour.svg b/static/images/services/global-colour.svg
+new file mode 100644
+index 0000000..48319a0
+--- /dev/null
++++ b/static/images/services/global-colour.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1100" preserveAspectRatio="xMidYMid slice" role="img" aria-label="GLOBAL COLOUR"><rect width="900" height="1100" fill="#1F2740"/><g transform="translate(0,0) scale(1.000)"><path d="M134,120 C204,330 64,560 134,720 S204,960 134,1010" fill="none" stroke="#8FB2C9" stroke-width="5" stroke-linecap="round" opacity=".75"/><path d="M200,120 C265,330 135,560 200,720 S265,960 200,1010" fill="none" stroke="#46506B" stroke-width="8" stroke-linecap="round" opacity=".75"/><path d="M281,120 C353,330 209,560 281,720 S353,960 281,1010" fill="none" stroke="#46506B" stroke-width="11" stroke-linecap="round" opacity=".75"/><path d="M375,120 C492,330 258,560 375,720 S492,960 375,1010" fill="none" stroke="#8FB2C9" stroke-width="5" stroke-linecap="round" opacity=".75"/><path d="M451,120 C538,330 364,560 451,720 S538,960 451,1010" fill="none" stroke="#46506B" stroke-width="8" stroke-linecap="round" opacity=".75"/><path d="M528,120 C609,330 447,560 528,720 S609,960 528,1010" fill="none" stroke="#46506B" stroke-width="11" stroke-linecap="round" opacity=".75"/><path d="M603,120 C687,330 519,560 603,720 S687,960 603,1010" fill="none" stroke="#8FB2C9" stroke-width="5" stroke-linecap="round" opacity=".75"/><path d="M688,120 C788,330 588,560 688,720 S788,960 688,1010" fill="none" stroke="#46506B" stroke-width="8" stroke-linecap="round" opacity=".75"/><path d="M760,120 C829,330 691,560 760,720 S829,960 760,1010" fill="none" stroke="#46506B" stroke-width="11" stroke-linecap="round" opacity=".75"/><circle cx="546" cy="572" r="22" fill="#D2364E"/></g><text x="450" y="1060" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#8FB2C9" opacity=".5">GLOBAL COLOUR</text></svg>
+diff --git a/static/images/services/hair-spa-repair.svg b/static/images/services/hair-spa-repair.svg
+new file mode 100644
+index 0000000..dfe95c6
+--- /dev/null
++++ b/static/images/services/hair-spa-repair.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1100" preserveAspectRatio="xMidYMid slice" role="img" aria-label="HAIR SPA REPAIR"><rect width="900" height="1100" fill="#DDE7E2"/><g transform="translate(0,0) scale(1.000)"><path d="M130,120 C212,330 48,560 130,720 S212,960 130,1010" fill="none" stroke="#1F2740" stroke-width="5" stroke-linecap="round" opacity=".75"/><path d="M216,120 C295,330 137,560 216,720 S295,960 216,1010" fill="none" stroke="#7C9A8E" stroke-width="8" stroke-linecap="round" opacity=".75"/><path d="M286,120 C399,330 173,560 286,720 S399,960 286,1010" fill="none" stroke="#7C9A8E" stroke-width="11" stroke-linecap="round" opacity=".75"/><path d="M362,120 C441,330 283,560 362,720 S441,960 362,1010" fill="none" stroke="#1F2740" stroke-width="5" stroke-linecap="round" opacity=".75"/><path d="M459,120 C577,330 341,560 459,720 S577,960 459,1010" fill="none" stroke="#7C9A8E" stroke-width="8" stroke-linecap="round" opacity=".75"/><path d="M527,120 C627,330 427,560 527,720 S627,960 527,1010" fill="none" stroke="#7C9A8E" stroke-width="11" stroke-linecap="round" opacity=".75"/><path d="M612,120 C677,330 547,560 612,720 S677,960 612,1010" fill="none" stroke="#1F2740" stroke-width="5" stroke-linecap="round" opacity=".75"/><path d="M687,120 C800,330 574,560 687,720 S800,960 687,1010" fill="none" stroke="#7C9A8E" stroke-width="8" stroke-linecap="round" opacity=".75"/><path d="M761,120 C828,330 694,560 761,720 S828,960 761,1010" fill="none" stroke="#7C9A8E" stroke-width="11" stroke-linecap="round" opacity=".75"/><circle cx="417" cy="507" r="22" fill="#F7F9FB"/></g><text x="450" y="1060" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#1F2740" opacity=".5">HAIR SPA REPAIR</text></svg>
+diff --git a/static/images/services/haircut-and-styling.svg b/static/images/services/haircut-and-styling.svg
+new file mode 100644
+index 0000000..f5d9410
+--- /dev/null
++++ b/static/images/services/haircut-and-styling.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1100" preserveAspectRatio="xMidYMid slice" role="img" aria-label="HAIRCUT AND STYLING"><rect width="900" height="1100" fill="#1F2740"/><g transform="translate(0,0) scale(1.000)"><path d="M134,120 C206,330 62,560 134,720 S206,960 134,1010" fill="none" stroke="#8FB2C9" stroke-width="5" stroke-linecap="round" opacity=".75"/><path d="M218,120 C335,330 101,560 218,720 S335,960 218,1010" fill="none" stroke="#46506B" stroke-width="8" stroke-linecap="round" opacity=".75"/><path d="M291,120 C365,330 217,560 291,720 S365,960 291,1010" fill="none" stroke="#46506B" stroke-width="11" stroke-linecap="round" opacity=".75"/><path d="M362,120 C465,330 259,560 362,720 S465,960 362,1010" fill="none" stroke="#8FB2C9" stroke-width="5" stroke-linecap="round" opacity=".75"/><path d="M454,120 C543,330 365,560 454,720 S543,960 454,1010" fill="none" stroke="#46506B" stroke-width="8" stroke-linecap="round" opacity=".75"/><path d="M538,120 C657,330 419,560 538,720 S657,960 538,1010" fill="none" stroke="#46506B" stroke-width="11" stroke-linecap="round" opacity=".75"/><path d="M604,120 C702,330 506,560 604,720 S702,960 604,1010" fill="none" stroke="#8FB2C9" stroke-width="5" stroke-linecap="round" opacity=".75"/><path d="M695,120 C769,330 621,560 695,720 S769,960 695,1010" fill="none" stroke="#46506B" stroke-width="8" stroke-linecap="round" opacity=".75"/><path d="M760,120 C822,330 698,560 760,720 S822,960 760,1010" fill="none" stroke="#46506B" stroke-width="11" stroke-linecap="round" opacity=".75"/><circle cx="304" cy="408" r="22" fill="#D2364E"/></g><text x="450" y="1060" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#8FB2C9" opacity=".5">HAIRCUT AND STYLING</text></svg>
+diff --git a/static/images/services/keratin-smoothing.svg b/static/images/services/keratin-smoothing.svg
+new file mode 100644
+index 0000000..05ac086
+--- /dev/null
++++ b/static/images/services/keratin-smoothing.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1100" preserveAspectRatio="xMidYMid slice" role="img" aria-label="KERATIN SMOOTHING"><rect width="900" height="1100" fill="#1F2740"/><g transform="translate(0,0) scale(1.000)"><path d="M140,120 C230,330 50,560 140,720 S230,960 140,1010" fill="none" stroke="#8FB2C9" stroke-width="5" stroke-linecap="round" opacity=".75"/><path d="M211,120 C284,330 138,560 211,720 S284,960 211,1010" fill="none" stroke="#46506B" stroke-width="8" stroke-linecap="round" opacity=".75"/><path d="M283,120 C395,330 171,560 283,720 S395,960 283,1010" fill="none" stroke="#46506B" stroke-width="11" stroke-linecap="round" opacity=".75"/><path d="M362,120 C463,330 261,560 362,720 S463,960 362,1010" fill="none" stroke="#8FB2C9" stroke-width="5" stroke-linecap="round" opacity=".75"/><path d="M449,120 C547,330 351,560 449,720 S547,960 449,1010" fill="none" stroke="#46506B" stroke-width="8" stroke-linecap="round" opacity=".75"/><path d="M521,120 C602,330 440,560 521,720 S602,960 521,1010" fill="none" stroke="#46506B" stroke-width="11" stroke-linecap="round" opacity=".75"/><path d="M613,120 C683,330 543,560 613,720 S683,960 613,1010" fill="none" stroke="#8FB2C9" stroke-width="5" stroke-linecap="round" opacity=".75"/><path d="M682,120 C767,330 597,560 682,720 S767,960 682,1010" fill="none" stroke="#46506B" stroke-width="8" stroke-linecap="round" opacity=".75"/><path d="M771,120 C833,330 709,560 771,720 S833,960 771,1010" fill="none" stroke="#46506B" stroke-width="11" stroke-linecap="round" opacity=".75"/><circle cx="289" cy="458" r="22" fill="#D2364E"/></g><text x="450" y="1060" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#8FB2C9" opacity=".5">KERATIN SMOOTHING</text></svg>
+diff --git a/static/images/services/lip-blush.svg b/static/images/services/lip-blush.svg
+new file mode 100644
+index 0000000..102480d
+--- /dev/null
++++ b/static/images/services/lip-blush.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1100" preserveAspectRatio="xMidYMid slice" role="img" aria-label="LIP BLUSH"><rect width="900" height="1100" fill="#F7F9FB"/><g transform="translate(0,0) scale(1.000)"><path d="M150,432 Q320,292 450,382 Q320,352 150,452Z" fill="#46506B"/><path d="M750,432 Q580,292 450,382 Q580,352 750,452Z" fill="#46506B" opacity=".85"/><path d="M290,770 Q370,700 450,735 Q530,700 610,770 Q450,900 290,770Z" fill="#D2364E"/><path d="M290,770 Q450,800 610,770" stroke="#F7F9FB" stroke-width="5" fill="none" opacity=".7"/><circle cx="450" cy="580" r="190" fill="none" stroke="#C7D8E4" stroke-width="3" stroke-dasharray="4 14" opacity=".8"/></g><text x="450" y="1060" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#46506B" opacity=".5">LIP BLUSH</text></svg>
+diff --git a/static/images/services/microblading-brows.svg b/static/images/services/microblading-brows.svg
+new file mode 100644
+index 0000000..4e10056
+--- /dev/null
++++ b/static/images/services/microblading-brows.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1100" preserveAspectRatio="xMidYMid slice" role="img" aria-label="MICROBLADING BROWS"><rect width="900" height="1100" fill="#E3ECF2"/><g transform="translate(0,0) scale(1.000)"><path d="M150,429 Q320,289 450,379 Q320,349 150,449Z" fill="#1F2740"/><path d="M750,429 Q580,289 450,379 Q580,349 750,449Z" fill="#1F2740" opacity=".85"/><path d="M290,770 Q370,700 450,735 Q530,700 610,770 Q450,900 290,770Z" fill="#D2364E"/><path d="M290,770 Q450,800 610,770" stroke="#E3ECF2" stroke-width="5" fill="none" opacity=".7"/><circle cx="450" cy="580" r="190" fill="none" stroke="#8FB2C9" stroke-width="3" stroke-dasharray="4 14" opacity=".8"/></g><text x="450" y="1060" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#1F2740" opacity=".5">MICROBLADING BROWS</text></svg>
+diff --git a/static/images/services/professional-makeup-course.svg b/static/images/services/professional-makeup-course.svg
+new file mode 100644
+index 0000000..d58a08b
+--- /dev/null
++++ b/static/images/services/professional-makeup-course.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1100" preserveAspectRatio="xMidYMid slice" role="img" aria-label="PROFESSIONAL MAKEUP COURSE"><rect width="900" height="1100" fill="#EAD9DC"/><g transform="translate(0,0) scale(1.000)"><path d="M450,690 L170,650 L170,870 L450,910Z" fill="#EAD9DC" stroke="#1F2740" stroke-width="5" stroke-linejoin="round"/><path d="M450,690 L730,650 L730,870 L450,910Z" fill="#D9A6B0" stroke="#1F2740" stroke-width="5" stroke-linejoin="round"/><path d="M215,700 L410,725" stroke="#1F2740" stroke-width="3" opacity=".4"/><path d="M685,700 L490,725" stroke="#1F2740" stroke-width="3" opacity=".4"/><path d="M215,738 L410,763" stroke="#1F2740" stroke-width="3" opacity=".4"/><path d="M685,738 L490,763" stroke="#1F2740" stroke-width="3" opacity=".4"/><path d="M215,776 L410,801" stroke="#1F2740" stroke-width="3" opacity=".4"/><path d="M685,776 L490,801" stroke="#1F2740" stroke-width="3" opacity=".4"/><path d="M215,814 L410,839" stroke="#1F2740" stroke-width="3" opacity=".4"/><path d="M685,814 L490,839" stroke="#1F2740" stroke-width="3" opacity=".4"/><path d="M450,250 L700,360 L450,470 L200,360Z" fill="#1F2740"/><path d="M320,420 V510 Q450,580 580,510 V420 L450,470Z" fill="#D9A6B0" stroke="#1F2740" stroke-width="4"/><path d="M700,360 V500" stroke="#8FB2C9" stroke-width="6"/><circle cx="700" cy="515" r="16" fill="#8FB2C9"/></g><text x="450" y="1060" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#1F2740" opacity=".5">PROFESSIONAL MAKEUP COURSE</text></svg>
+diff --git a/static/images/services/signature-hydra-facial.svg b/static/images/services/signature-hydra-facial.svg
+new file mode 100644
+index 0000000..8ff493e
+--- /dev/null
++++ b/static/images/services/signature-hydra-facial.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1100" preserveAspectRatio="xMidYMid slice" role="img" aria-label="SIGNATURE HYDRA FACIAL"><rect width="900" height="1100" fill="#1F2740"/><g transform="translate(0,0) scale(1.000)"><circle cx="439" cy="500" r="330" fill="#46506B" opacity="0.30"/><circle cx="439" cy="500" r="250" fill="#1F2740" opacity="0.50"/><circle cx="439" cy="500" r="170" fill="#46506B" opacity="0.70"/><path transform="translate(439,480) scale(2.4)" d="M0,-60 C30,-20 45,5 45,30 A45,45 0 0 1 -45,30 C-45,5 -30,-20 0,-60Z" fill="#D2364E" opacity=".9"/><path transform="translate(249,620) scale(1.2)" d="M0,-60 C30,-20 45,5 45,30 A45,45 0 0 1 -45,30 C-45,5 -30,-20 0,-60Z" fill="#8FB2C9" opacity=".9"/><path transform="translate(639,350) scale(1.0)" d="M0,-60 C30,-20 45,5 45,30 A45,45 0 0 1 -45,30 C-45,5 -30,-20 0,-60Z" fill="#8FB2C9" opacity=".9"/><path transform="translate(589,710) scale(0.8)" d="M0,-60 C30,-20 45,5 45,30 A45,45 0 0 1 -45,30 C-45,5 -30,-20 0,-60Z" fill="#46506B" opacity=".9"/></g><text x="450" y="1060" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#8FB2C9" opacity=".5">SIGNATURE HYDRA FACIAL</text></svg>
+diff --git a/static/images/staff/default.svg b/static/images/staff/default.svg
+new file mode 100644
+index 0000000..507c72f
+--- /dev/null
++++ b/static/images/staff/default.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1000" preserveAspectRatio="xMidYMid slice" role="img" aria-label="DQ (illustrative placeholder)"><rect width="800" height="1000" fill="#E3ECF2"/><path d="M100,1000 V440 A300,300 0 0 1 700,440 V1000Z" fill="#8FB2C9" opacity=".75"/><path d="M160,1000 V440 A240,240 0 0 1 640,440 V1000Z" fill="#E3ECF2" opacity=".6"/><circle cx="610" cy="250" r="22" fill="#D2364E"/><text x="400" y="640" text-anchor="middle" font-family="Georgia,serif" font-size="300" fill="#1F2740">D</text><text x="400" y="960" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#1F2740" opacity=".5">ILLUSTRATIVE · NOT A PORTRAIT</text></svg>
+diff --git a/static/images/staff/dhanya-q.svg b/static/images/staff/dhanya-q.svg
+new file mode 100644
+index 0000000..fc5cd86
+--- /dev/null
++++ b/static/images/staff/dhanya-q.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1000" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Dhanya Q. (illustrative placeholder)"><rect width="800" height="1000" fill="#F7F9FB"/><path d="M100,1000 V440 A300,300 0 0 1 700,440 V1000Z" fill="#C7D8E4" opacity=".75"/><path d="M160,1000 V440 A240,240 0 0 1 640,440 V1000Z" fill="#F7F9FB" opacity=".6"/><circle cx="610" cy="250" r="22" fill="#D2364E"/><text x="400" y="640" text-anchor="middle" font-family="Georgia,serif" font-size="300" fill="#46506B">D</text><text x="400" y="960" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#46506B" opacity=".5">ILLUSTRATIVE · NOT A PORTRAIT</text></svg>
+diff --git a/static/images/staff/kavya-m.svg b/static/images/staff/kavya-m.svg
+new file mode 100644
+index 0000000..c3f3d67
+--- /dev/null
++++ b/static/images/staff/kavya-m.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1000" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Kavya M. (illustrative placeholder)"><rect width="800" height="1000" fill="#1F2740"/><path d="M100,1000 V440 A300,300 0 0 1 700,440 V1000Z" fill="#46506B" opacity=".75"/><path d="M160,1000 V440 A240,240 0 0 1 640,440 V1000Z" fill="#1F2740" opacity=".6"/><circle cx="610" cy="250" r="22" fill="#D2364E"/><text x="400" y="640" text-anchor="middle" font-family="Georgia,serif" font-size="300" fill="#8FB2C9">K</text><text x="400" y="960" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#8FB2C9" opacity=".5">ILLUSTRATIVE · NOT A PORTRAIT</text></svg>
+diff --git a/static/images/staff/meenakshi-r.svg b/static/images/staff/meenakshi-r.svg
+new file mode 100644
+index 0000000..4839918
+--- /dev/null
++++ b/static/images/staff/meenakshi-r.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1000" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Meenakshi R. (illustrative placeholder)"><rect width="800" height="1000" fill="#EAD9DC"/><path d="M100,1000 V440 A300,300 0 0 1 700,440 V1000Z" fill="#D9A6B0" opacity=".75"/><path d="M160,1000 V440 A240,240 0 0 1 640,440 V1000Z" fill="#EAD9DC" opacity=".6"/><circle cx="610" cy="250" r="22" fill="#8FB2C9"/><text x="400" y="640" text-anchor="middle" font-family="Georgia,serif" font-size="300" fill="#1F2740">M</text><text x="400" y="960" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#1F2740" opacity=".5">ILLUSTRATIVE · NOT A PORTRAIT</text></svg>
+diff --git a/static/images/staff/priya-s.svg b/static/images/staff/priya-s.svg
+new file mode 100644
+index 0000000..e4c9f31
+--- /dev/null
++++ b/static/images/staff/priya-s.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1000" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Priya S. (illustrative placeholder)"><rect width="800" height="1000" fill="#E3ECF2"/><path d="M100,1000 V440 A300,300 0 0 1 700,440 V1000Z" fill="#8FB2C9" opacity=".75"/><path d="M160,1000 V440 A240,240 0 0 1 640,440 V1000Z" fill="#E3ECF2" opacity=".6"/><circle cx="610" cy="250" r="22" fill="#D2364E"/><text x="400" y="640" text-anchor="middle" font-family="Georgia,serif" font-size="300" fill="#1F2740">P</text><text x="400" y="960" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#1F2740" opacity=".5">ILLUSTRATIVE · NOT A PORTRAIT</text></svg>
+diff --git a/static/images/dq-logo.png b/static/images/ui/dq-logo.png
+similarity index 100%
+rename from static/images/dq-logo.png
+rename to static/images/ui/dq-logo.png
+diff --git a/static/images/ui/placeholder.svg b/static/images/ui/placeholder.svg
+new file mode 100644
+index 0000000..eca6ae8
+--- /dev/null
++++ b/static/images/ui/placeholder.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1100" preserveAspectRatio="xMidYMid slice" role="img" aria-label="IMAGE COMING SOON"><rect width="900" height="1100" fill="#F7F9FB"/><g transform="translate(0,0) scale(1.000)"><circle cx="477" cy="500" r="330" fill="#C7D8E4" opacity="0.30"/><circle cx="477" cy="500" r="250" fill="#F7F9FB" opacity="0.50"/><circle cx="477" cy="500" r="170" fill="#C7D8E4" opacity="0.70"/><path transform="translate(477,480) scale(2.4)" d="M0,-60 C30,-20 45,5 45,30 A45,45 0 0 1 -45,30 C-45,5 -30,-20 0,-60Z" fill="#D2364E" opacity=".9"/><path transform="translate(287,620) scale(1.2)" d="M0,-60 C30,-20 45,5 45,30 A45,45 0 0 1 -45,30 C-45,5 -30,-20 0,-60Z" fill="#46506B" opacity=".9"/><path transform="translate(677,350) scale(1.0)" d="M0,-60 C30,-20 45,5 45,30 A45,45 0 0 1 -45,30 C-45,5 -30,-20 0,-60Z" fill="#46506B" opacity=".9"/><path transform="translate(627,710) scale(0.8)" d="M0,-60 C30,-20 45,5 45,30 A45,45 0 0 1 -45,30 C-45,5 -30,-20 0,-60Z" fill="#C7D8E4" opacity=".9"/></g><text x="450" y="1060" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#46506B" opacity=".5">IMAGE COMING SOON</text></svg>
+diff --git a/templates/public/_service_card.html b/templates/public/_service_card.html
+index f949dcc..3ff8a5f 100644
+--- a/templates/public/_service_card.html
++++ b/templates/public/_service_card.html
+@@ -1,6 +1,7 @@
++{% load art %}
+ <article class="svc-card" data-reveal style="--i:{{ forloop.counter0 }}">
+   <a class="svc-media" href="{% url 'services:list' %}#{{ s.category.slug }}" tabindex="-1" aria-hidden="true">
+-    {% if s.image %}<img src="{{ s.image.url }}" alt="" loading="lazy">{% endif %}
++    {% service_img s as src %}<img src="{{ src }}" alt="{{ s.name }}, {{ s.category.name }} treatment" width="900" height="1100" loading="lazy">
+     <span class="svc-cat">{{ s.category.name }}</span>
+   </a>
+   <div class="svc-body">
+diff --git a/templates/public/about.html b/templates/public/about.html
+index 573eb9c..e04f97f 100644
+--- a/templates/public/about.html
++++ b/templates/public/about.html
+@@ -1,10 +1,11 @@
+ {% extends "base/public.html" %}
++{% load art %}
+ {% load static %}
+ {% block title %}About · {{ BRAND.name }}{% endblock %}
+ {% block content %}
+ {% include "public/_page_head.html" with crumb="About" heading="Beauty, with a plan." lede="We opened to give women in Melur the kind of salon that used to mean a trip to the city." %}
+ <section class="intro">
+-  <div class="intro-art" data-reveal="clip"><img class="big" src="{% static 'images/hero-portrait.jpg' %}" alt="" data-parallax="-0.05"></div>
++  <div class="intro-art" data-reveal="clip"><img class="big" src="{% static 'images/public/hero-portrait.jpg' %}" alt="Portrait of a woman with soft waves in dark hair" data-parallax="-0.05"></div>
+   <div class="intro-copy" data-reveal>
+     <h2>Our story</h2>
+     <p>{{ BRAND.name }} began with a simple idea: skin, hair, makeup and training should live together, run by people who explain what they do and why.</p>
+@@ -18,12 +19,20 @@
+     <div data-reveal style="--i:2"><h3>Philosophy</h3><p>Consult first, recommend honestly, and never upsell what you don’t need.</p></div>
+   </div>
+ </section>
++<section class="intro" id="academy">
++  <div class="intro-copy" data-reveal>
++    <h2>The DQ Academy</h2>
++    <p>Our training studio teaches professional makeup, hair and skin practice with small batches and hands-on sessions. Admission is by enquiry.</p>
++    <a class="link-arrow" href="{% url 'core:contact' %}?interest=Academy">Ask about batches</a>
++  </div>
++  <div class="intro-art" data-reveal="clip">{% art "academy/hero" as academy_src %}<img class="big" src="{{ academy_src }}" alt="Academy training studio (illustrative artwork)" loading="lazy" data-parallax="-0.05"></div>
++</section>
+ <section class="section" id="team">
+   <div class="section-head" data-reveal><h2>The team</h2></div>
+   <div class="team-row">
+     {% for p in staff %}
+     <figure class="person" data-reveal style="--i:{{ forloop.counter0 }}">
+-      <div class="person-img">{% if p.photo %}<img src="{{ p.photo.url }}" alt="" loading="lazy">{% endif %}</div>
++      <div class="person-img">{% staff_img p as src %}<img src="{{ src }}" alt="{{ p.name }}, {{ p.title }}" loading="lazy"></div>
+       <figcaption><b>{{ p.name }}</b><span>{{ p.title }}{% if p.years_experience %} · {{ p.years_experience }} yrs{% endif %}</span><em>{{ p.bio }}</em></figcaption>
+     </figure>{% endfor %}
+   </div>
+diff --git a/templates/public/gallery.html b/templates/public/gallery.html
+index 2c9fcb8..2e971e0 100644
+--- a/templates/public/gallery.html
++++ b/templates/public/gallery.html
+@@ -1,4 +1,5 @@
+ {% extends "base/public.html" %}
++{% load art %}
+ {% block title %}Gallery · {{ BRAND.name }}{% endblock %}
+ {% block content %}
+ {% include "public/_page_head.html" with crumb="Gallery" heading="Our work." lede="Filter by speciality. Tap any image to look closer. Demonstration artwork until real photos are uploaded." %}
+@@ -10,8 +11,9 @@
+   <div class="masonry" id="masonry">
+     {% for g in items %}
+     <figure class="m-item" data-cat="{{ g.category.slug }}" data-reveal style="--i:{{ forloop.counter0|add:0 }}">
+-      <button class="m-open" type="button" data-full="{{ g.image.url }}" data-before="{% if g.before_image %}{{ g.before_image.url }}{% endif %}" data-title="{{ g.title }}">
+-        <img src="{{ g.image.url }}" alt="{{ g.title }}" loading="lazy">
++      {% gallery_img g as full_src %}{% gallery_img g True as before_src %}
++      <button class="m-open" type="button" data-full="{{ full_src }}" data-before="{% if g.before_image %}{{ before_src }}{% endif %}" data-title="{{ g.title }}">
++        <img src="{{ full_src }}" alt="{{ g.title }}" loading="lazy">
+         {% if g.before_image %}<span class="m-badge">Before / after</span>{% endif %}
+         <figcaption>{{ g.title }}</figcaption>
+       </button>
+diff --git a/templates/public/home.html b/templates/public/home.html
+index fa71f52..3d837e6 100644
+--- a/templates/public/home.html
++++ b/templates/public/home.html
+@@ -1,4 +1,5 @@
+ {% extends "base/public.html" %}
++{% load art %}
+ {% load static %}
+ {% block title %}{{ BRAND.name }} — Skin, hair and bridal care in {{ BRAND.city }}{% endblock %}
+ {% block content %}
+@@ -13,7 +14,7 @@
+     </div>
+   </div>
+   <div class="hero-frame" data-parallax="0.06">
+-    <div class="arch"><img src="{% static 'images/hero-portrait.jpg' %}" alt="Portrait of a woman with soft waves in dark hair"></div>
++    <div class="arch"><img src="{% static 'images/public/hero-portrait.jpg' %}" alt="Portrait of a woman with soft waves in dark hair"></div>
+     <div class="hero-badge"><strong>Grand opening</strong>Monday, 16 November, 10:30 am</div>
+     <span class="orbit" aria-hidden="true"></span>
+   </div>
+@@ -25,8 +26,8 @@
+ 
+ <section class="intro">
+   <div class="intro-art" data-reveal="clip">
+-    {% with c=categories.0 %}{% if c.image %}<img class="big" src="{{ c.image.url }}" alt="" data-parallax="-0.05">{% endif %}{% endwith %}
+-    {% with c=categories.3 %}{% if c.image %}<img class="small" src="{{ c.image.url }}" alt="" data-parallax="0.08">{% endif %}{% endwith %}
++    {% with c=categories.0 %}{% if c %}{% category_img c as src %}<img class="big" src="{{ src }}" alt="{{ c.name }}" data-parallax="-0.05">{% endif %}{% endwith %}
++    {% with c=categories.3 %}{% if c %}{% category_img c as src %}<img class="small" src="{{ src }}" alt="{{ c.name }}" data-parallax="0.08">{% endif %}{% endwith %}
+   </div>
+   <div class="intro-copy" data-reveal>
+     <h2>A salon built around a proper consultation.</h2>
+@@ -44,7 +45,7 @@
+   <div class="feature-grid">
+     {% for s in featured %}
+     <article class="feature feature-{{ forloop.counter }}" data-reveal="clip" style="--i:{{ forloop.counter0 }}">
+-      {% if s.image %}<img src="{{ s.image.url }}" alt="" loading="lazy">{% endif %}
++      {% service_img s as src %}<img src="{{ src }}" alt="{{ s.name }}" loading="lazy">
+       <div class="feature-info">
+         <span class="chip">{{ s.category.name }}</span>
+         <h3>{{ s.name }}</h3>
+@@ -80,8 +81,8 @@
+     <a class="link-arrow" href="{% url 'gallery:list' %}">Full gallery</a>
+   </div>
+   <div class="ba" data-ba data-reveal="clip">
+-    <img src="{{ ba_item.image.url }}" alt="After: {{ ba_item.title }}">
+-    <div class="ba-before"><img src="{{ ba_item.before_image.url }}" alt="Before: {{ ba_item.title }}"></div>
++    {% gallery_img ba_item as after_src %}<img src="{{ after_src }}" alt="After: {{ ba_item.title }}">
++    <div class="ba-before">{% gallery_img ba_item True as before_src %}<img src="{{ before_src }}" alt="Before: {{ ba_item.title }}"></div>
+     <span class="ba-tag ba-tag-l">Before</span><span class="ba-tag ba-tag-r">After</span>
+     <input class="ba-range" type="range" min="0" max="100" value="50" aria-label="Compare before and after">
+     <span class="ba-handle" aria-hidden="true"></span>
+@@ -132,7 +133,7 @@
+   <div class="team-row">
+     {% for p in staff %}
+     <figure class="person" data-reveal style="--i:{{ forloop.counter0 }}">
+-      <div class="person-img">{% if p.photo %}<img src="{{ p.photo.url }}" alt="" loading="lazy">{% endif %}</div>
++      <div class="person-img">{% staff_img p as src %}<img src="{{ src }}" alt="{{ p.name }}, {{ p.title }}" loading="lazy"></div>
+       <figcaption><b>{{ p.name }}</b><span>{{ p.title }}</span></figcaption>
+     </figure>
+     {% endfor %}
+@@ -144,7 +145,7 @@
+ <section class="section">
+   <div class="section-head" data-reveal><h2>From the studio</h2>{% if BRAND.instagram_url %}<a class="link-arrow" href="{{ BRAND.instagram_url }}">Follow on Instagram</a>{% else %}<a class="link-arrow" href="{% url 'gallery:list' %}">Gallery</a>{% endif %}</div>
+   <div class="social-grid">
+-    {% for g in gallery %}<a href="{% url 'gallery:list' %}" data-reveal style="--i:{{ forloop.counter0 }}"><img src="{{ g.image.url }}" alt="{{ g.title }}" loading="lazy"></a>{% endfor %}
++    {% for g in gallery %}<a href="{% url 'gallery:list' %}" data-reveal style="--i:{{ forloop.counter0 }}">{% gallery_img g as src %}<img src="{{ src }}" alt="{{ g.title }}" loading="lazy"></a>{% endfor %}
+   </div>
+ </section>
+ {% endif %}

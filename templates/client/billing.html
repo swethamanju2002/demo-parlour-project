@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="{% static 'css/admin/billing.css' %}">
 {% endblock %}
 
-{% block content %}
+{% block portal %}
 <section class="billing-page client-billing-page">
     <div class="billing-heading">
         <div>
@@ -36,7 +36,7 @@
                         <td><a class="billing-view-link" href="{% url 'client:billing_detail' invoice.id %}">View</a></td>
                     </tr>
                     {% empty %}
-                    <tr><td colspan="8" class="billing-empty">Your invoices will appear here after your appointments are completed and billed.</td></tr>
+                    <tr><td colspan="8" class="billing-empty">No invoices yet. Your invoices will appear here after your appointments are completed and billed.</td></tr>
                     {% endfor %}
                 </tbody>
             </table>

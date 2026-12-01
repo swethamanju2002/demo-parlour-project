@@ -15,7 +15,7 @@
         </div>
 
         <div class="analytics-heading-actions">
-            <a href="{% url 'admin_panel:analytics_export' %}?period={{ period }}&{{ start_date|date:"d M Y" }} &ndash; {{ end_date|date:"d M Y" }}"
+            <a href="{% url 'admin_panel:analytics_export' %}?period={{ period }}&start={{ start_date|date:"Y-m-d" }}&end={{ end_date|date:"Y-m-d" }}"
                class="adm-primary-btn">
                 Export CSV
             </a>
@@ -112,7 +112,7 @@
 
         <article class="analytics-finance-card">
             <span>Paid Expenses</span>
-            <strong>&#8377;{{ pending_expenses|floatformat:2 }}</strong>
+            <strong>&#8377;{{ paid_expenses|floatformat:2 }}</strong>
             <small>Expenses paid in selected period</small>
         </article>
 

@@ -3,7 +3,7 @@
 .announce a { color: #fff; text-underline-offset: 3px; }
 
 .site-header { position: sticky; top: 0; z-index: 50; background: rgba(247,249,251,.82); backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); }
-.site-header .bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .7rem clamp(1rem, 4vw, 3rem); }
+.site-header .bar { min-height: 3.7rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .7rem clamp(1rem, 4vw, 3rem); }
 .logo { display: flex; align-items: baseline; gap: .5rem; text-decoration: none; }
 .logo b { font: 700 2rem/1 var(--font-body); letter-spacing: -.04em; color: var(--ink); }
 .logo span { font: 500 1.35rem/1 var(--font-body); color: var(--powder); letter-spacing: -.02em; }
@@ -53,7 +53,7 @@
 
 /* Auth */
 .auth { min-height: 70vh; display: grid; grid-template-columns: 1fr 1fr; max-width: 1100px; margin: 3rem auto; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius-m); overflow: hidden; box-shadow: var(--shadow-m); }
-.auth aside { color: #fff; padding: 3rem; display: flex; flex-direction: column; justify-content: flex-end; background-color: var(--ink); background-image: linear-gradient(to top, rgba(31,39,64,.92), rgba(31,39,64,.35)), url("../../images/hero-portrait.jpg"); background-size: cover; background-position: 30% 20%; }
+.auth aside { color: #fff; padding: 3rem; display: flex; flex-direction: column; justify-content: flex-end; background-color: var(--ink); background-image: linear-gradient(to top, rgba(31,39,64,.92), rgba(31,39,64,.35)), url("../../images/public/hero-portrait.jpg"); background-size: cover; background-position: 30% 20%; }
 .auth aside h2 { font-size: var(--step-2); }
 .auth main { padding: clamp(1.5rem, 4vw, 3.5rem); }
 @media (max-width: 760px) { .auth { grid-template-columns: 1fr; margin: 1rem; } .auth aside { display: none; } }

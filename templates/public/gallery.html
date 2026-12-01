@@ -1,4 +1,5 @@
 {% extends "base/public.html" %}
+{% load art %}
 {% block title %}Gallery · {{ BRAND.name }}{% endblock %}
 {% block content %}
 {% include "public/_page_head.html" with crumb="Gallery" heading="Our work." lede="Filter by speciality. Tap any image to look closer. Demonstration artwork until real photos are uploaded." %}
@@ -10,8 +11,9 @@
   <div class="masonry" id="masonry">
     {% for g in items %}
     <figure class="m-item" data-cat="{{ g.category.slug }}" data-reveal style="--i:{{ forloop.counter0|add:0 }}">
-      <button class="m-open" type="button" data-full="{{ g.image.url }}" data-before="{% if g.before_image %}{{ g.before_image.url }}{% endif %}" data-title="{{ g.title }}">
-        <img src="{{ g.image.url }}" alt="{{ g.title }}" loading="lazy">
+      {% gallery_img g as full_src %}{% gallery_img g True as before_src %}
+      <button class="m-open" type="button" data-full="{{ full_src }}" data-before="{% if g.before_image %}{{ before_src }}{% endif %}" data-title="{{ g.title }}">
+        <img src="{{ full_src }}" alt="{{ g.title }}" loading="lazy">
         {% if g.before_image %}<span class="m-badge">Before / after</span>{% endif %}
         <figcaption>{{ g.title }}</figcaption>
       </button>

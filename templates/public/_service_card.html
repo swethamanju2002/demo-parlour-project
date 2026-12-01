@@ -1,6 +1,7 @@
+{% load art %}
 <article class="svc-card" data-reveal style="--i:{{ forloop.counter0 }}">
   <a class="svc-media" href="{% url 'services:list' %}#{{ s.category.slug }}" tabindex="-1" aria-hidden="true">
-    {% if s.image %}<img src="{{ s.image.url }}" alt="" loading="lazy">{% endif %}
+    {% service_img s as src %}<img src="{{ src }}" alt="{{ s.name }}, {{ s.category.name }} treatment" width="900" height="1100" loading="lazy">
     <span class="svc-cat">{{ s.category.name }}</span>
   </a>
   <div class="svc-body">

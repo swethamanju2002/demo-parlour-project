@@ -1,10 +1,11 @@
 {% extends "base/public.html" %}
+{% load art %}
 {% load static %}
 {% block title %}About · {{ BRAND.name }}{% endblock %}
 {% block content %}
 {% include "public/_page_head.html" with crumb="About" heading="Beauty, with a plan." lede="We opened to give women in Melur the kind of salon that used to mean a trip to the city." %}
 <section class="intro">
-  <div class="intro-art" data-reveal="clip"><img class="big" src="{% static 'images/hero-portrait.jpg' %}" alt="" data-parallax="-0.05"></div>
+  <div class="intro-art" data-reveal="clip"><img class="big" src="{% static 'images/public/hero-portrait.jpg' %}" alt="Portrait of a woman with soft waves in dark hair" data-parallax="-0.05"></div>
   <div class="intro-copy" data-reveal>
     <h2>Our story</h2>
     <p>{{ BRAND.name }} began with a simple idea: skin, hair, makeup and training should live together, run by people who explain what they do and why.</p>
@@ -18,12 +19,20 @@
     <div data-reveal style="--i:2"><h3>Philosophy</h3><p>Consult first, recommend honestly, and never upsell what you don’t need.</p></div>
   </div>
 </section>
+<section class="intro" id="academy">
+  <div class="intro-copy" data-reveal>
+    <h2>The DQ Academy</h2>
+    <p>Our training studio teaches professional makeup, hair and skin practice with small batches and hands-on sessions. Admission is by enquiry.</p>
+    <a class="link-arrow" href="{% url 'core:contact' %}?interest=Academy">Ask about batches</a>
+  </div>
+  <div class="intro-art" data-reveal="clip">{% art "academy/hero" as academy_src %}<img class="big" src="{{ academy_src }}" alt="Academy training studio (illustrative artwork)" loading="lazy" data-parallax="-0.05"></div>
+</section>
 <section class="section" id="team">
   <div class="section-head" data-reveal><h2>The team</h2></div>
   <div class="team-row">
     {% for p in staff %}
     <figure class="person" data-reveal style="--i:{{ forloop.counter0 }}">
-      <div class="person-img">{% if p.photo %}<img src="{{ p.photo.url }}" alt="" loading="lazy">{% endif %}</div>
+      <div class="person-img">{% staff_img p as src %}<img src="{{ src }}" alt="{{ p.name }}, {{ p.title }}" loading="lazy"></div>
       <figcaption><b>{{ p.name }}</b><span>{{ p.title }}{% if p.years_experience %} · {{ p.years_experience }} yrs{% endif %}</span><em>{{ p.bio }}</em></figcaption>
     </figure>{% endfor %}
   </div>

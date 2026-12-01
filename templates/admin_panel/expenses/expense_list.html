@@ -112,7 +112,7 @@
                         <td class="adm-price">₹{{ expense.amount|floatformat:2 }}</td>
 
                         <td>
-                            {% if expense.payment_status == "PAID" %}
+                            {% if expense.payment_status == "paid" %}
                                 <span class="adm-status adm-status-active">Paid</span>
                             {% else %}
                                 <span class="adm-status adm-status-inactive">Pending</span>
