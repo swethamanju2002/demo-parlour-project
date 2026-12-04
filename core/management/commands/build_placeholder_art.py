@@ -121,6 +121,25 @@ def staff_svg(name, pal):
             f'ILLUSTRATIVE · NOT A PORTRAIT</text></svg>\n')
 
 
+def map_svg():
+    """Stylised, clearly fictional street map. It shows no real place."""
+    blocks = "".join(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="10" fill="#F7F9FB"/>'
+                     for x, y, w, h in ((40, 40, 250, 170), (330, 40, 200, 170), (570, 40, 260, 170), (870, 40, 290, 170),
+                                        (40, 250, 250, 210), (330, 250, 200, 210), (870, 250, 290, 210),
+                                        (40, 500, 250, 130), (570, 500, 260, 130), (870, 500, 290, 130),
+                                        (40, 670, 490, 90), (570, 670, 590, 90)))
+    green = '<rect x="570" y="250" width="260" height="210" rx="10" fill="#DDE7E2"/><circle cx="640" cy="320" r="26" fill="#7C9A8E" opacity=".6"/><circle cx="740" cy="390" r="34" fill="#7C9A8E" opacity=".6"/>'
+    river = '<path d="M-20,590 C250,540 420,640 700,600 S1050,540 1220,610" stroke="#8FB2C9" stroke-width="46" fill="none" opacity=".75"/>'
+    pin = ('<g transform="translate(450,330)"><ellipse cx="0" cy="62" rx="30" ry="9" fill="#1F2740" opacity=".18"/>'
+           '<path d="M0,56 C-34,10 -50,-8 -50,-34 A50,50 0 0 1 50,-34 C50,-8 34,10 0,56Z" fill="#D2364E"/>'
+           '<circle cx="0" cy="-34" r="18" fill="#fff"/></g>')
+    return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice" role="img" '
+            'aria-label="Illustrative map, not a real location"><rect width="1200" height="800" fill="#E3ECF2"/>'
+            + blocks + green + river + pin +
+            '<text x="600" y="780" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#1F2740" opacity=".5">'
+            'ILLUSTRATIVE MAP · NOT A REAL LOCATION</text></svg>\n')
+
+
 def pick(slug):
     return int(hashlib.md5(slug.encode()).hexdigest(), 16)
 
@@ -178,6 +197,7 @@ class Command(BaseCommand):
             put("academy", slug, portrait(motif, PALETTES[pi], slug, label), "9:11")
         put("public", "salon-interior", landscape(m_bridal, PALETTES[1], "interior", "SALON INTERIOR"), "4:3")
         put("public", "about-story", landscape(m_skin, PALETTES[3], "story", "OUR STORY"), "4:3")
+        put("ui", "map-placeholder", map_svg(), "3:2")
         put("ui", "placeholder", portrait(m_skin, PALETTES[1], "ph", "IMAGE COMING SOON"), "9:11")
 
         credits = root / "credits.md"

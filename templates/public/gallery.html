@@ -2,7 +2,7 @@
 {% load art %}
 {% block title %}Gallery · {{ BRAND.name }}{% endblock %}
 {% block content %}
-{% include "public/_page_head.html" with crumb="Gallery" heading="Our work." lede="Filter by speciality. Tap any image to look closer. Demonstration artwork until real photos are uploaded." %}
+{% include "public/_page_head.html" with crumb="Gallery" heading="Beauty inspiration." lede="Browse photographs by speciality. Stock images are shown for inspiration, not as DQ client results." %}
 <section class="section">
   <div class="filters" role="group" aria-label="Filter gallery">
     <button class="chip-btn on" data-filter="all">All</button>
@@ -12,11 +12,11 @@
     {% for g in items %}
     <figure class="m-item" data-cat="{{ g.category.slug }}" data-reveal style="--i:{{ forloop.counter0|add:0 }}">
       {% gallery_img g as full_src %}{% gallery_img g True as before_src %}
-      <button class="m-open" type="button" data-full="{{ full_src }}" data-before="{% if g.before_image %}{{ before_src }}{% endif %}" data-title="{{ g.title }}">
-        <img src="{{ full_src }}" alt="{{ g.title }}" loading="lazy">
-        {% if g.before_image %}<span class="m-badge">Before / after</span>{% endif %}
-        <figcaption>{{ g.title }}</figcaption>
+      <button class="m-open" type="button" aria-label="View {{ g.title }}" data-full="{{ full_src }}" data-before="{% if g|has_gallery_before %}{{ before_src }}{% endif %}" data-title="{{ g.title }}">
+        <img src="{{ full_src }}" alt="{% if g|is_stock_gallery %}Stock beauty inspiration: {{ g.category.name }}{% else %}{{ g.title }}{% endif %}" width="640" height="780" loading="lazy" decoding="async">
+        {% if g|is_stock_gallery %}<span class="m-badge">Stock inspiration</span>{% elif g|has_gallery_before %}<span class="m-badge">Before / after</span>{% endif %}
       </button>
+      <figcaption>{{ g.title }}</figcaption>
     </figure>
     {% empty %}<p class="empty">Photos are on the way.</p>{% endfor %}
   </div>

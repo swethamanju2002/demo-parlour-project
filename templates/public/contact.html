@@ -1,10 +1,34 @@
 {% extends "base/public.html" %}
+{% load static site_info %}
 {% block title %}Contact · {{ BRAND.name }}{% endblock %}
 {% block content %}
 {% include "public/_page_head.html" with crumb="Contact" heading="Let’s talk." lede="Ask about a treatment, the academy or a bridal date. We reply by phone or WhatsApp." %}
+
+<section class="contact-tiles" aria-label="Ways to reach us">
+  <a class="tile" href="https://www.google.com/maps/search/?api=1&query={{ BRAND.address|urlencode }}" data-reveal>
+    <span class="tile-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.4"/></svg></span>
+    <span><small>Visit</small><b>{{ BRAND.city }}</b></span>
+  </a>
+  <a class="tile" href="tel:+91{{ BRAND.phone|cut:' ' }}" data-reveal style="--i:1">
+    <span class="tile-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg></span>
+    <span><small>Call</small><b>{{ BRAND.phone }}</b></span>
+  </a>
+  <a class="tile" href="https://wa.me/{{ BRAND.whatsapp }}" data-reveal style="--i:2">
+    <span class="tile-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20l1.3-4.2A8 8 0 1 1 8.4 19z"/><path d="M9 9c0 3 3 6 6 6l1-1.5-2-1-1 .8c-1-.4-2-1.3-2.4-2.3l.8-1-1-2z"/></svg></span>
+    <span><small>WhatsApp</small><b>Message us</b></span>
+  </a>
+  {% if BRAND.email %}
+  <a class="tile" href="mailto:{{ BRAND.email }}" data-reveal style="--i:3">
+    <span class="tile-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg></span>
+    <span><small>Email</small><b>{{ BRAND.email }}</b></span>
+  </a>
+  {% endif %}
+</section>
+
 <section class="section contact-grid">
   <div class="contact-card" data-reveal>
     <h2>Send an enquiry</h2>
+    <p class="help">We usually reply the same day. For urgent bookings, call or WhatsApp.</p>
     <form id="enquiry-form" method="post" novalidate>{% csrf_token %}
       {% for f in form %}
         <div class="field{% if f.name == 'website' %} hp{% endif %}">
@@ -15,14 +39,35 @@
       <button class="btn btn-primary" type="submit"><span>Send message</span></button>
     </form>
   </div>
+
   <div class="contact-side" data-reveal style="--i:1">
     <h3>Find us</h3>
-    <address>{{ BRAND.address }}</address>
-    <p><a href="tel:+91{{ BRAND.phone|cut:' ' }}">{{ BRAND.phone }}</a><br><a href="https://wa.me/{{ BRAND.whatsapp }}">WhatsApp</a>{% if BRAND.email %}<br><a href="mailto:{{ BRAND.email }}">{{ BRAND.email }}</a>{% endif %}</p>
+    <div class="map-card">
+      <div class="map-frame">
+        {% if BRAND.map_embed_url %}
+        <iframe src="{{ BRAND.map_embed_url }}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="Map to {{ BRAND.name }}"></iframe>
+        {% else %}
+        <img src="{% static 'images/public/salon-interior.webp' %}" alt="Stock photograph of a salon interior; not the DQ Aesthetic premises" loading="lazy" decoding="async" width="1200" height="900">
+        <span class="map-badge">Stock interior photo</span>
+        {% endif %}
+      </div>
+      <div class="map-foot">
+        <address>{{ BRAND.address }}</address>
+        <a class="btn btn-ink btn-small" href="https://www.google.com/maps/search/?api=1&query={{ BRAND.address|urlencode }}" rel="noopener">Open in Google Maps</a>
+      </div>
+      {% if not BRAND.map_embed_url %}<p class="help map-note">This stock interior photo is not our premises. Use Google Maps for the exact location, or add an embed link in Site settings.</p>{% endif %}
+    </div>
+
     <h3>Opening hours</h3>
-    {% include "public/_hours.html" %}
-    {% if BRAND.map_embed_url %}<iframe class="map" src="{{ BRAND.map_embed_url }}" loading="lazy" title="Map to {{ BRAND.name }}"></iframe>
-    {% else %}<p class="help">Map appears here once a Google Maps embed link is added in site settings.</p>{% endif %}
+    <div class="hours">
+      <ul class="hours-list">
+        {% footer_hours as contact_hours %}
+        {% for h in contact_hours %}
+        <li{% if h.today %} class="today"{% endif %}><span>{{ h.days }}</span><span>{{ h.label }}</span></li>
+        {% empty %}<li><span>Hours will be announced soon.</span></li>
+        {% endfor %}
+      </ul>
+    </div>
   </div>
 </section>
 {% if faqs %}

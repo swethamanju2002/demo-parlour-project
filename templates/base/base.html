@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="{% static 'css/tokens.css' %}">
   {% block css %}{% endblock %}
 </head>
-<body class="{% block body_class %}{% endblock %}">
+<body id="top" class="{% block body_class %}{% endblock %}">
   {% block body %}{% endblock %}
   {% include "base/_toasts.html" %}
   <script src="{% static 'js/toasts.js' %}"></script>

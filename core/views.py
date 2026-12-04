@@ -24,7 +24,6 @@ def home(request):
         "categories": ServiceCategory.objects.filter(is_active=True),
         "featured": Service.objects.active().filter(is_featured=True).select_related("category")[:5],
         "popular": Service.objects.active().filter(is_popular=True).select_related("category")[:6],
-        "ba_item": GalleryItem.objects.filter(is_active=True).exclude(before_image="").first(),
         "gallery": GalleryItem.objects.filter(is_active=True, is_featured=True)[:6],
         "offers": Offer.objects.current()[:3],
         "testimonials": Testimonial.objects.filter(is_active=True),

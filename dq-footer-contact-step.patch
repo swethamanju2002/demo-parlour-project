@@ -1,0 +1,473 @@
+diff --git a/core/management/commands/build_placeholder_art.py b/core/management/commands/build_placeholder_art.py
+index 5689e2f..9b71cbd 100644
+--- a/core/management/commands/build_placeholder_art.py
++++ b/core/management/commands/build_placeholder_art.py
+@@ -121,6 +121,25 @@ def staff_svg(name, pal):
+             f'ILLUSTRATIVE · NOT A PORTRAIT</text></svg>\n')
+ 
+ 
++def map_svg():
++    """Stylised, clearly fictional street map. It shows no real place."""
++    blocks = "".join(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="10" fill="#F7F9FB"/>'
++                     for x, y, w, h in ((40, 40, 250, 170), (330, 40, 200, 170), (570, 40, 260, 170), (870, 40, 290, 170),
++                                        (40, 250, 250, 210), (330, 250, 200, 210), (870, 250, 290, 210),
++                                        (40, 500, 250, 130), (570, 500, 260, 130), (870, 500, 290, 130),
++                                        (40, 670, 490, 90), (570, 670, 590, 90)))
++    green = '<rect x="570" y="250" width="260" height="210" rx="10" fill="#DDE7E2"/><circle cx="640" cy="320" r="26" fill="#7C9A8E" opacity=".6"/><circle cx="740" cy="390" r="34" fill="#7C9A8E" opacity=".6"/>'
++    river = '<path d="M-20,590 C250,540 420,640 700,600 S1050,540 1220,610" stroke="#8FB2C9" stroke-width="46" fill="none" opacity=".75"/>'
++    pin = ('<g transform="translate(450,330)"><ellipse cx="0" cy="62" rx="30" ry="9" fill="#1F2740" opacity=".18"/>'
++           '<path d="M0,56 C-34,10 -50,-8 -50,-34 A50,50 0 0 1 50,-34 C50,-8 34,10 0,56Z" fill="#D2364E"/>'
++           '<circle cx="0" cy="-34" r="18" fill="#fff"/></g>')
++    return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice" role="img" '
++            'aria-label="Illustrative map, not a real location"><rect width="1200" height="800" fill="#E3ECF2"/>'
++            + blocks + green + river + pin +
++            '<text x="600" y="780" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#1F2740" opacity=".5">'
++            'ILLUSTRATIVE MAP · NOT A REAL LOCATION</text></svg>\n')
++
++
+ def pick(slug):
+     return int(hashlib.md5(slug.encode()).hexdigest(), 16)
+ 
+@@ -178,6 +197,7 @@ class Command(BaseCommand):
+             put("academy", slug, portrait(motif, PALETTES[pi], slug, label), "9:11")
+         put("public", "salon-interior", landscape(m_bridal, PALETTES[1], "interior", "SALON INTERIOR"), "4:3")
+         put("public", "about-story", landscape(m_skin, PALETTES[3], "story", "OUR STORY"), "4:3")
++        put("ui", "map-placeholder", map_svg(), "3:2")
+         put("ui", "placeholder", portrait(m_skin, PALETTES[1], "ph", "IMAGE COMING SOON"), "9:11")
+ 
+         credits = root / "credits.md"
+diff --git a/core/templatetags/site_info.py b/core/templatetags/site_info.py
+new file mode 100644
+index 0000000..2bd48d3
+--- /dev/null
++++ b/core/templatetags/site_info.py
+@@ -0,0 +1,41 @@
++"""Read-only helpers for the shared footer, so every page can show hours and service links
++without each view having to pass them in."""
++from django import template
++from django.db import DatabaseError
++from django.utils import timezone
++from django.utils.dateformat import time_format
++
++from core.models import BusinessHour
++from services.models import ServiceCategory
++
++register = template.Library()
++
++
++@register.simple_tag
++def footer_categories(limit=6):
++    try:
++        return list(ServiceCategory.objects.filter(is_active=True)[:limit])
++    except DatabaseError:
++        return []
++
++
++@register.simple_tag
++def footer_hours():
++    """Opening hours with consecutive identical days merged, e.g. 'Mon – Sat  10:00 AM – 7:30 PM' / 'Sun  Closed'."""
++    try:
++        rows = list(BusinessHour.objects.all())
++    except DatabaseError:
++        return []
++    today, groups = timezone.localdate().weekday(), []
++    for h in rows:
++        closed = h.is_closed or not h.opens or not h.closes
++        label = "Closed" if closed else f"{time_format(h.opens, 'g:i A')} – {time_format(h.closes, 'g:i A')}"
++        short = h.get_weekday_display()[:3]
++        if groups and groups[-1]["label"] == label:
++            groups[-1]["end"] = short
++            groups[-1]["today"] = groups[-1]["today"] or h.weekday == today
++        else:
++            groups.append({"start": short, "end": short, "label": label, "today": h.weekday == today})
++    for g in groups:
++        g["days"] = g["start"] if g["start"] == g["end"] else f"{g['start']} – {g['end']}"
++    return groups
+diff --git a/core/test_footer_contact.py b/core/test_footer_contact.py
+new file mode 100644
+index 0000000..4113424
+--- /dev/null
++++ b/core/test_footer_contact.py
+@@ -0,0 +1,84 @@
++from django.core.management import call_command
++from django.test import TestCase
++from django.urls import reverse
++
++from accounts.models import User
++from core.models import BusinessHour, SiteSettings
++from core.templatetags import site_info
++
++
++class FooterTests(TestCase):
++    @classmethod
++    def setUpTestData(cls):
++        call_command("seed_demo", verbosity=0)
++
++    def test_public_footer_has_brand_links_contact_and_hours(self):
++        html = self.client.get(reverse("core:home")).content.decode()
++        for needle in ('class="site-footer"', "Book your first visit", 'href="tel:+919360655255"', "wa.me/919360655255",
++                       "Dillo Textile backside", 'aria-label="Explore"', 'aria-label="Services"', "Mon – Sat", "Sun", "Closed",
++                       "Back to top", "Demonstration build"):
++            self.assertIn(needle, html, needle)
++        for cat in ("Skin Care", "Hair Care", "Bridal Makeup"):
++            self.assertIn(f'>{cat}</a>', html)
++        self.assertEqual(html.count('class="site-footer"'), 1)
++
++    def test_hours_are_grouped(self):
++        groups = site_info.footer_hours()
++        self.assertEqual([(g["days"], g["label"]) for g in groups], [("Mon – Sat", "10:00 AM – 7:30 PM"), ("Sun", "Closed")])
++        self.assertEqual(sum(g["today"] for g in groups), 1)
++
++    def test_social_links_only_when_configured(self):
++        self.assertNotIn("footer-social", self.client.get("/").content.decode())
++        SiteSettings.objects.filter(pk=1).update(instagram_url="https://instagram.com/example", email="hello@example.com")
++        html = self.client.get("/").content.decode()
++        self.assertIn('aria-label="Instagram"', html)
++        self.assertNotIn('aria-label="Facebook"', html)
++        self.assertIn("mailto:hello@example.com", html)
++
++    def test_customer_portal_and_admin_share_the_footer_without_the_sales_banner(self):
++        customer = User.objects.get(username="demo_customer")
++        self.client.force_login(customer)
++        html = self.client.get(reverse("client:dashboard")).content.decode()
++        self.assertIn('class="site-footer"', html)
++        self.assertNotIn("Book your first visit", html)
++        self.assertIn("My account", html.split('class="footer-bottom"')[1])
++        self.client.force_login(User.objects.get(username="admin_demo"))
++        html = self.client.get(reverse("admin_panel:dashboard")).content.decode()
++        self.assertIn('class="site-footer"', html)
++        self.assertNotIn("Book your first visit", html)
++
++    def test_footer_survives_empty_hours_and_categories(self):
++        BusinessHour.objects.all().delete()
++        self.assertEqual(site_info.footer_hours(), [])
++        self.assertEqual(self.client.get("/").status_code, 200)
++
++
++class ContactPageTests(TestCase):
++    @classmethod
++    def setUpTestData(cls):
++        call_command("seed_demo", verbosity=0)
++
++    def test_tiles_form_hours_and_illustrative_map(self):
++        html = self.client.get(reverse("core:contact")).content.decode()
++        for needle in ('class="contact-tiles"', "tel:+919360655255", "wa.me/919360655255", 'id="enquiry-form"', 'name="website"',
++                       "images/ui/map-placeholder.svg", "Illustrative map", "not a real location", "Open in Google Maps",
++                       "maps/search/?api=1&query=", "Opening hours", "Common questions"):
++            self.assertIn(needle, html, needle)
++        self.assertNotIn("<iframe", html)
++
++    def test_real_embed_replaces_the_placeholder(self):
++        SiteSettings.objects.filter(pk=1).update(map_embed_url="https://www.google.com/maps/embed?pb=EXAMPLE")
++        html = self.client.get(reverse("core:contact")).content.decode()
++        self.assertIn("<iframe", html)
++        self.assertIn("pb=EXAMPLE", html)
++        self.assertNotIn("map-placeholder", html)
++        self.assertNotIn("Demo placeholder", html)
++
++    def test_email_tile_only_when_configured(self):
++        self.assertNotIn("mailto:", self.client.get(reverse("core:contact")).content.decode())
++        SiteSettings.objects.filter(pk=1).update(email="hello@example.com")
++        self.assertIn("mailto:hello@example.com", self.client.get(reverse("core:contact")).content.decode())
++
++    def test_form_still_works(self):
++        r = self.client.post(reverse("core:contact"), {"name": "Asha", "phone": "9876543210", "message": "Hi"}, headers={"x-requested-with": "fetch"})
++        self.assertTrue(r.json()["ok"])
+diff --git a/static/css/public/sections.css b/static/css/public/sections.css
+index 0b4d020..d2b5134 100644
+--- a/static/css/public/sections.css
++++ b/static/css/public/sections.css
+@@ -208,7 +208,25 @@ html:not(.js) [data-reveal]::before { display: none; }
+ .contact-grid { display: grid; grid-template-columns: 1.1fr .9fr; gap: clamp(2rem, 5vw, 5rem); align-items: start; }
+ .contact-card { background: var(--white); border: 1px solid var(--line); border-radius: var(--radius-m); padding: clamp(1.4rem, 3vw, 2.5rem); box-shadow: var(--shadow-m); }
+ .contact-side h3 { margin-top: 1.5rem; } .contact-side address { font-size: 1.1rem; }
+-.map { width: 100%; height: 280px; border: 0; border-radius: var(--radius-m); margin-top: 1.2rem; }
++.contact-tiles { max-width: 1320px; margin: 0 auto; padding: clamp(2rem, 5vw, 3.5rem) clamp(1rem, 4vw, 3rem) 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 1rem; }
++.tile { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .9rem; align-items: center; padding: 1.1rem 1.2rem; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius-m); text-decoration: none; transition: transform .4s var(--ease), box-shadow .4s, border-color .3s; }
++.tile:hover { transform: translateY(-4px); box-shadow: var(--shadow-m); border-color: var(--powder); }
++.tile-ico { display: grid; place-items: center; width: 2.9rem; height: 2.9rem; border-radius: 50%; background: var(--mist); transition: background .3s; }
++.tile:hover .tile-ico { background: var(--ribbon); }
++.tile-ico svg { width: 1.35rem; height: 1.35rem; fill: none; stroke: var(--ink); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; transition: stroke .3s; }
++.tile:hover .tile-ico svg { stroke: #fff; }
++.tile small { display: block; font-size: .75rem; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-soft); }
++.tile b { display: block; font-weight: 500; font-size: 1.02rem; overflow-wrap: anywhere; }
++.map-card { margin-top: 1rem; border: 1px solid var(--line); border-radius: var(--radius-m); overflow: hidden; background: var(--white); box-shadow: var(--shadow-s); }
++.map-frame { position: relative; aspect-ratio: 3 / 2; background: var(--mist); overflow: hidden; }
++.map-frame img, .map-frame iframe { display: block; width: 100%; height: 100%; border: 0; object-fit: cover; }
++.map-frame img { transition: transform 1.2s var(--ease); }
++.map-card:hover .map-frame img { transform: scale(1.04); }
++.map-badge { position: absolute; left: .8rem; top: .8rem; padding: .25rem .8rem; border-radius: 999px; background: rgba(31,39,64,.85); color: #fff; font-size: .75rem; letter-spacing: .04em; }
++.map-foot { display: flex; flex-wrap: wrap; gap: .8rem 1rem; justify-content: space-between; align-items: center; padding: 1rem 1.2rem; }
++.map-foot address { margin: 0; font-size: .95rem; max-width: 30ch; }
++.map-note { margin: 0; padding: 0 1.2rem 1rem; max-width: none; }
++.contact-card > .help { margin-top: -.3rem; margin-bottom: 1.2rem; }
+ .hp { position: absolute; left: -9999px; }
+ #enquiry-form .btn[disabled] { opacity: .6; cursor: wait; }
+ #enquiry-form .btn.sending span::after { content: ""; display: inline-block; width: .9em; height: .9em; margin-left: .6rem; border: 2px solid #fff; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; vertical-align: -2px; }
+diff --git a/static/css/public/site.css b/static/css/public/site.css
+index 04f8e7f..0587ea8 100644
+--- a/static/css/public/site.css
++++ b/static/css/public/site.css
+@@ -44,12 +44,48 @@
+ .band-inner { max-width: calc(1320px - 2 * clamp(1rem, 4vw, 3rem)); margin: auto; display: flex; flex-wrap: wrap; gap: .8rem 2.5rem; justify-content: space-between; align-items: center; }
+ .band-inner b { font: 500 var(--step-1) var(--font-display); }
+ 
+-.site-footer { background: var(--ink); color: var(--mist); padding: var(--space-5) clamp(1rem, 4vw, 3rem) var(--space-3); }
+-.footer-grid { max-width: calc(1320px - 2 * clamp(1rem, 4vw, 3rem)); margin: auto; display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: var(--space-4); }
+-.site-footer h4 { font-size: 1.3rem; color: #fff; }
+-.site-footer a { text-decoration: none; opacity: .85; } .site-footer a:hover { opacity: 1; text-decoration: underline; }
+-.site-footer .fine { max-width: calc(1320px - 2 * clamp(1rem, 4vw, 3rem)); margin: var(--space-4) auto 0; padding-top: 1rem; border-top: 1px solid rgba(255,255,255,.15); font-size: .8rem; opacity: .7; }
+-@media (max-width: 760px) { .footer-grid { grid-template-columns: 1fr; } }
++/* Footer */
++.site-footer { position: relative; overflow: hidden; background: var(--ink); color: var(--mist); }
++.site-footer::before { content: ""; position: absolute; right: -4rem; bottom: -6rem; width: 22rem; aspect-ratio: 1 / 1.25; border: 1px solid rgba(143,178,201,.25); border-radius: var(--arch); pointer-events: none; }
++.site-footer::after { content: ""; position: absolute; right: -2.2rem; bottom: -6rem; width: 18rem; aspect-ratio: 1 / 1.25; border-radius: var(--arch); background: rgba(143,178,201,.06); pointer-events: none; }
++.site-footer > * { position: relative; z-index: 1; }
++.site-footer h3, .site-footer h4 { color: #fff; }
++.site-footer a { text-decoration: none; opacity: .85; transition: opacity .2s, color .2s; }
++.site-footer a:hover { opacity: 1; color: #fff; text-decoration: underline; text-underline-offset: 3px; }
++.site-footer a.btn { opacity: 1; text-decoration: none; }
++.site-footer .btn-ghost { border-color: rgba(255,255,255,.5); color: #fff; }
++.site-footer .btn-ghost:hover { background: #fff; color: var(--ink); }
++.site-footer ul { list-style: none; margin: 0; padding: 0; }
++
++.footer-cta { max-width: 1320px; margin: 0 auto; padding: clamp(2.2rem, 5vw, 3.5rem) clamp(1rem, 4vw, 3rem); display: flex; flex-wrap: wrap; gap: 1.2rem 2rem; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,255,255,.14); }
++.footer-cta h3 { font-size: var(--step-3); margin: 0; }
++.footer-kicker { margin: 0 0 .4rem; color: var(--powder); font-size: .78rem; letter-spacing: .16em; text-transform: uppercase; font-weight: 700; }
++.footer-cta-actions { display: flex; flex-wrap: wrap; gap: .7rem; }
++
++.footer-grid { max-width: 1320px; margin: 0 auto; padding: clamp(2.2rem, 5vw, 3.5rem) clamp(1rem, 4vw, 3rem); display: grid; grid-template-columns: 1.5fr .8fr .9fr 1.3fr; gap: clamp(1.5rem, 4vw, 3.5rem); }
++.footer-logo { margin-bottom: 1rem; display: inline-flex; }
++.footer-logo b { color: #fff; }
++.footer-brand p { color: var(--mist); opacity: .85; font-size: .95rem; max-width: 34ch; }
++.footer-col h4 { font-size: 1.35rem; margin-bottom: .9rem; padding-bottom: .6rem; position: relative; }
++.footer-col h4::after { content: ""; position: absolute; left: 0; bottom: 0; width: 2rem; height: 2px; background: var(--ribbon); }
++.footer-col li { margin-bottom: .5rem; font-size: .95rem; }
++.footer-col address { font-style: normal; font-size: .95rem; opacity: .9; margin-bottom: .9rem; max-width: 30ch; }
++.footer-social { display: flex; gap: .6rem; margin-top: 1.2rem; }
++.footer-social a { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border: 1px solid rgba(255,255,255,.3); border-radius: 50%; }
++.footer-social a:hover { background: var(--ribbon); border-color: var(--ribbon); text-decoration: none; }
++.footer-social svg { width: 1.15rem; height: 1.15rem; fill: none; stroke: #fff; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
++.footer-contact { margin-bottom: 1rem; }
++.footer-hours { border-top: 1px solid rgba(255,255,255,.14); padding-top: .8rem; }
++.footer-hours li { display: flex; justify-content: space-between; gap: 1rem; margin-bottom: .35rem; font-size: .88rem; opacity: .85; }
++.footer-hours li.today { opacity: 1; color: #fff; font-weight: 700; }
++.footer-hours li.today span:first-child::before { content: ""; display: inline-block; width: .45rem; height: .45rem; margin-right: .5rem; border-radius: 50%; background: var(--ribbon); }
++
++.footer-bottom { max-width: 1320px; margin: 0 auto; padding: 1.2rem clamp(1rem, 4vw, 3rem) 1.6rem; border-top: 1px solid rgba(255,255,255,.14); display: flex; flex-wrap: wrap; gap: .5rem 2rem; justify-content: space-between; align-items: center; font-size: .85rem; }
++.footer-bottom p { margin: 0; max-width: none; opacity: .8; }
++.footer-links { display: flex; gap: 1.2rem; flex-wrap: wrap; }
++.footer-bottom .fine { flex-basis: 100%; font-size: .78rem; opacity: .6; }
++@media (max-width: 960px) { .footer-grid { grid-template-columns: 1fr 1fr; } .footer-brand { grid-column: 1 / -1; } }
++@media (max-width: 560px) { .footer-grid { grid-template-columns: 1fr; } .footer-cta-actions .btn { flex: 1 1 100%; justify-content: center; } .footer-bottom { flex-direction: column; align-items: flex-start; } }
+ 
+ /* Auth */
+ .auth { min-height: 70vh; display: grid; grid-template-columns: 1fr 1fr; max-width: 1100px; margin: 3rem auto; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius-m); overflow: hidden; box-shadow: var(--shadow-m); }
+diff --git a/static/images/README.md b/static/images/README.md
+index fe44023..9f8d7b7 100644
+--- a/static/images/README.md
++++ b/static/images/README.md
+@@ -8,7 +8,7 @@ static/images/
+   staff/        <name-slug>          e.g. dhanya-q  (+ default)
+   gallery/      hair, skin, bridal, pmu, before      (fallbacks for gallery items with no upload)
+   academy/      hero, classroom, certificate, course-makeup, course-hair, course-skin, course-bridal
+-  ui/           dq-logo.png, placeholder             (global fallback)
++  ui/           dq-logo.png, placeholder, map-placeholder   (global fallback; contact page map)
+   credits.md    source, photographer and licence for every photo you add
+ ```
+ 
+diff --git a/static/images/credits.md b/static/images/credits.md
+index d78cdf6..0fb61e5 100644
+--- a/static/images/credits.md
++++ b/static/images/credits.md
+@@ -48,3 +48,4 @@ Reminders (check the current terms on the site before you download):
+ | `public/salon-interior` | 4:3 | placeholder | | | | |
+ | `public/about-story` | 4:3 | placeholder | | | | |
+ | `ui/placeholder` | 9:11 | placeholder | | | | |
++| `ui/map-placeholder` | 3:2 | placeholder (illustrative, not a real map) | | | | |
+diff --git a/static/images/ui/map-placeholder.svg b/static/images/ui/map-placeholder.svg
+new file mode 100644
+index 0000000..0d7baf3
+--- /dev/null
++++ b/static/images/ui/map-placeholder.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Illustrative map, not a real location"><rect width="1200" height="800" fill="#E3ECF2"/><rect x="40" y="40" width="250" height="170" rx="10" fill="#F7F9FB"/><rect x="330" y="40" width="200" height="170" rx="10" fill="#F7F9FB"/><rect x="570" y="40" width="260" height="170" rx="10" fill="#F7F9FB"/><rect x="870" y="40" width="290" height="170" rx="10" fill="#F7F9FB"/><rect x="40" y="250" width="250" height="210" rx="10" fill="#F7F9FB"/><rect x="330" y="250" width="200" height="210" rx="10" fill="#F7F9FB"/><rect x="870" y="250" width="290" height="210" rx="10" fill="#F7F9FB"/><rect x="40" y="500" width="250" height="130" rx="10" fill="#F7F9FB"/><rect x="570" y="500" width="260" height="130" rx="10" fill="#F7F9FB"/><rect x="870" y="500" width="290" height="130" rx="10" fill="#F7F9FB"/><rect x="40" y="670" width="490" height="90" rx="10" fill="#F7F9FB"/><rect x="570" y="670" width="590" height="90" rx="10" fill="#F7F9FB"/><rect x="570" y="250" width="260" height="210" rx="10" fill="#DDE7E2"/><circle cx="640" cy="320" r="26" fill="#7C9A8E" opacity=".6"/><circle cx="740" cy="390" r="34" fill="#7C9A8E" opacity=".6"/><path d="M-20,590 C250,540 420,640 700,600 S1050,540 1220,610" stroke="#8FB2C9" stroke-width="46" fill="none" opacity=".75"/><g transform="translate(450,330)"><ellipse cx="0" cy="62" rx="30" ry="9" fill="#1F2740" opacity=".18"/><path d="M0,56 C-34,10 -50,-8 -50,-34 A50,50 0 0 1 50,-34 C50,-8 34,10 0,56Z" fill="#D2364E"/><circle cx="0" cy="-34" r="18" fill="#fff"/></g><text x="600" y="780" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#1F2740" opacity=".5">ILLUSTRATIVE MAP · NOT A REAL LOCATION</text></svg>
+diff --git a/templates/base/base.html b/templates/base/base.html
+index a464e34..8b654a6 100644
+--- a/templates/base/base.html
++++ b/templates/base/base.html
+@@ -10,7 +10,7 @@
+   <link rel="stylesheet" href="{% static 'css/tokens.css' %}">
+   {% block css %}{% endblock %}
+ </head>
+-<body class="{% block body_class %}{% endblock %}">
++<body id="top" class="{% block body_class %}{% endblock %}">
+   {% block body %}{% endblock %}
+   {% include "base/_toasts.html" %}
+   <script src="{% static 'js/toasts.js' %}"></script>
+diff --git a/templates/base/public.html b/templates/base/public.html
+index a3a2694..063fd98 100644
+--- a/templates/base/public.html
++++ b/templates/base/public.html
+@@ -1,5 +1,5 @@
+ {% extends "base/base.html" %}
+-{% load static %}
++{% load static site_info %}
+ {% block css %}
+ <link rel="stylesheet" href="{% static 'css/public/site.css' %}">
+ <link rel="stylesheet" href="{% static 'css/public/sections.css' %}">
+@@ -110,23 +110,68 @@
+ 
+ {% block content %}{% endblock %}
+ <footer class="site-footer" id="visit">
+-  <div class="footer-grid">
+-    <div>
+-      <h4>{{ BRAND.name }}</h4>
+-      <p>{{ BRAND.tagline }}</p>
+-      <p>{{ BRAND.address }}</p>
++  {% with ns=request.resolver_match.namespace %}{% if ns != "admin_panel" and ns != "client" %}
++  <div class="footer-cta">
++    <div><p class="footer-kicker">Ready when you are</p><h3>Book your first visit.</h3></div>
++    <div class="footer-cta-actions">
++      <a class="btn btn-primary" href="{% url 'client:dashboard' %}">Book an appointment</a>
++      <a class="btn btn-ghost" href="https://wa.me/{{ BRAND.whatsapp }}?text=Hello%20{{ BRAND.name|urlencode }}%2C%20I%27d%20like%20to%20book%20an%20appointment">WhatsApp us</a>
+     </div>
+-    <div>
+-      <h4>Visit</h4>
+-      <p><a href="tel:+91{{ BRAND.phone|cut:' ' }}">{{ BRAND.phone }}</a><br>
+-      <a href="https://wa.me/{{ BRAND.whatsapp }}">Message on WhatsApp</a>{% if BRAND.instagram_url %}<br><a href="{{ BRAND.instagram_url }}">Instagram</a>{% endif %}</p>
++  </div>
++  {% endif %}{% endwith %}
++  <div class="footer-grid">
++    <div class="footer-brand">
++      <a class="logo footer-logo" href="{% url 'core:home' %}" aria-label="{{ BRAND.name }} home"><b>DQ</b><span>aesthetic</span></a>
++      <p>{{ BRAND.tagline }} Skin, hair, permanent makeup, bridal artistry and a training academy under one roof.</p>
++      {% if BRAND.instagram_url or BRAND.facebook_url %}
++      <ul class="footer-social" aria-label="Social media">
++        {% if BRAND.instagram_url %}<li><a href="{{ BRAND.instagram_url }}" rel="noopener" aria-label="Instagram"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.2" cy="6.8" r=".8"/></svg></a></li>{% endif %}
++        {% if BRAND.facebook_url %}<li><a href="{{ BRAND.facebook_url }}" rel="noopener" aria-label="Facebook"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 8h3V4h-3a4 4 0 0 0-4 4v3H7v4h3v6h4v-6h3l1-4h-4V8z"/></svg></a></li>{% endif %}
++      </ul>
++      {% endif %}
+     </div>
+-    <div>
+-      <h4>Account</h4>
+-      <p><a href="{% url 'services:list' %}">Services</a><br><a href="{% url 'offers:list' %}">Offers</a><br><a href="{% url 'accounts:register' %}">Create an account</a><br><a href="{% url 'accounts:login' %}">Sign in</a></p>
++    <nav class="footer-col" aria-label="Explore">
++      <h4>Explore</h4>
++      <ul>
++        <li><a href="{% url 'core:home' %}">Home</a></li>
++        <li><a href="{% url 'core:about' %}">About us</a></li>
++        <li><a href="{% url 'services:list' %}">Services</a></li>
++        <li><a href="{% url 'gallery:list' %}">Gallery</a></li>
++        <li><a href="{% url 'offers:list' %}">Offers</a></li>
++        <li><a href="{% url 'core:contact' %}">Contact</a></li>
++      </ul>
++    </nav>
++    <nav class="footer-col" aria-label="Services">
++      <h4>Services</h4>
++      <ul>
++        {% footer_categories as foot_cats %}
++        {% for c in foot_cats %}<li><a href="{% url 'services:list' %}#{{ c.slug }}">{{ c.name }}</a></li>{% empty %}<li><a href="{% url 'services:list' %}">All services</a></li>{% endfor %}
++      </ul>
++    </nav>
++    <div class="footer-col footer-visit">
++      <h4>Visit us</h4>
++      <address>{{ BRAND.address }}</address>
++      <ul class="footer-contact">
++        <li><a href="tel:+91{{ BRAND.phone|cut:' ' }}">{{ BRAND.phone }}</a></li>
++        <li><a href="https://wa.me/{{ BRAND.whatsapp }}">Message on WhatsApp</a></li>
++        {% if BRAND.email %}<li><a href="mailto:{{ BRAND.email }}">{{ BRAND.email }}</a></li>{% endif %}
++      </ul>
++      {% footer_hours as foot_hours %}
++      {% if foot_hours %}
++      <ul class="footer-hours" aria-label="Opening hours">
++        {% for g in foot_hours %}<li{% if g.today %} class="today"{% endif %}><span>{{ g.days }}</span><span>{{ g.label }}</span></li>{% endfor %}
++      </ul>
++      {% endif %}
+     </div>
+   </div>
+-  {% if BRAND.demo_mode %}<p class="fine">Demonstration build. Sample services, prices and customers are placeholders until the salon confirms its own.</p>{% endif %}
++  <div class="footer-bottom">
++    <p>&copy; {% now "Y" %} {{ BRAND.name }}. All rights reserved.</p>
++    <p class="footer-links">
++      {% if user.is_authenticated %}<a href="{% url 'accounts:post_login' %}">My account</a>{% else %}<a href="{% url 'accounts:login' %}">Sign in</a><a href="{% url 'accounts:register' %}">Create an account</a>{% endif %}
++      <a href="#top">Back to top</a>
++    </p>
++    {% if BRAND.demo_mode %}<p class="fine">Demonstration build. Sample services, prices and customers are placeholders until the salon confirms its own.</p>{% endif %}
++  </div>
+ </footer>
+ 
+ {% endblock %}
+diff --git a/templates/public/contact.html b/templates/public/contact.html
+index c21bfde..d4b4b1b 100644
+--- a/templates/public/contact.html
++++ b/templates/public/contact.html
+@@ -1,10 +1,34 @@
+ {% extends "base/public.html" %}
++{% load art %}
+ {% block title %}Contact · {{ BRAND.name }}{% endblock %}
+ {% block content %}
+ {% include "public/_page_head.html" with crumb="Contact" heading="Let’s talk." lede="Ask about a treatment, the academy or a bridal date. We reply by phone or WhatsApp." %}
++
++<section class="contact-tiles" aria-label="Ways to reach us">
++  <a class="tile" href="https://www.google.com/maps/search/?api=1&query={{ BRAND.address|urlencode }}" data-reveal>
++    <span class="tile-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.4"/></svg></span>
++    <span><small>Visit</small><b>{{ BRAND.city }}</b></span>
++  </a>
++  <a class="tile" href="tel:+91{{ BRAND.phone|cut:' ' }}" data-reveal style="--i:1">
++    <span class="tile-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg></span>
++    <span><small>Call</small><b>{{ BRAND.phone }}</b></span>
++  </a>
++  <a class="tile" href="https://wa.me/{{ BRAND.whatsapp }}" data-reveal style="--i:2">
++    <span class="tile-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20l1.3-4.2A8 8 0 1 1 8.4 19z"/><path d="M9 9c0 3 3 6 6 6l1-1.5-2-1-1 .8c-1-.4-2-1.3-2.4-2.3l.8-1-1-2z"/></svg></span>
++    <span><small>WhatsApp</small><b>Message us</b></span>
++  </a>
++  {% if BRAND.email %}
++  <a class="tile" href="mailto:{{ BRAND.email }}" data-reveal style="--i:3">
++    <span class="tile-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg></span>
++    <span><small>Email</small><b>{{ BRAND.email }}</b></span>
++  </a>
++  {% endif %}
++</section>
++
+ <section class="section contact-grid">
+   <div class="contact-card" data-reveal>
+     <h2>Send an enquiry</h2>
++    <p class="help">We usually reply the same day. For urgent bookings, call or WhatsApp.</p>
+     <form id="enquiry-form" method="post" novalidate>{% csrf_token %}
+       {% for f in form %}
+         <div class="field{% if f.name == 'website' %} hp{% endif %}">
+@@ -15,14 +39,28 @@
+       <button class="btn btn-primary" type="submit"><span>Send message</span></button>
+     </form>
+   </div>
++
+   <div class="contact-side" data-reveal style="--i:1">
+     <h3>Find us</h3>
+-    <address>{{ BRAND.address }}</address>
+-    <p><a href="tel:+91{{ BRAND.phone|cut:' ' }}">{{ BRAND.phone }}</a><br><a href="https://wa.me/{{ BRAND.whatsapp }}">WhatsApp</a>{% if BRAND.email %}<br><a href="mailto:{{ BRAND.email }}">{{ BRAND.email }}</a>{% endif %}</p>
++    <div class="map-card">
++      <div class="map-frame">
++        {% if BRAND.map_embed_url %}
++        <iframe src="{{ BRAND.map_embed_url }}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="Map to {{ BRAND.name }}"></iframe>
++        {% else %}
++        {% art "ui/map-placeholder" as map_src %}
++        <img src="{{ map_src }}" alt="Illustrative map placeholder, not a real location" loading="lazy" width="1200" height="800">
++        <span class="map-badge">Illustrative map</span>
++        {% endif %}
++      </div>
++      <div class="map-foot">
++        <address>{{ BRAND.address }}</address>
++        <a class="btn btn-ink btn-small" href="https://www.google.com/maps/search/?api=1&query={{ BRAND.address|urlencode }}" rel="noopener">Open in Google Maps</a>
++      </div>
++      {% if not BRAND.map_embed_url %}<p class="help map-note">Demo placeholder. Paste the Google Maps “Embed a map” link in Site settings to show the real location here.</p>{% endif %}
++    </div>
++
+     <h3>Opening hours</h3>
+-    {% include "public/_hours.html" %}
+-    {% if BRAND.map_embed_url %}<iframe class="map" src="{{ BRAND.map_embed_url }}" loading="lazy" title="Map to {{ BRAND.name }}"></iframe>
+-    {% else %}<p class="help">Map appears here once a Google Maps embed link is added in site settings.</p>{% endif %}
++    <div class="hours">{% include "public/_hours.html" %}</div>
+   </div>
+ </section>
+ {% if faqs %}

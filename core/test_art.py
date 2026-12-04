@@ -1,10 +1,10 @@
 import tempfile
 from pathlib import Path
 
+from django.conf import settings
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.test import TestCase, override_settings
-from django.conf import settings
 
 from core.templatetags import art
 from gallery.models import GalleryItem
@@ -26,60 +26,114 @@ class ArtTagTests(TestCase):
         self.assertFalse(any(s.image for s in Service.objects.all()))
         self.assertFalse(any(p.photo for p in StaffProfile.objects.all()))
 
-    def test_every_seeded_item_has_its_own_artwork_not_the_generic_fallback(self):
-        generic = art.static(art.FALLBACK)
-        for c in ServiceCategory.objects.all():
-            self.assertNotEqual(art.category_img(c), generic, c.name)
-        for s in Service.objects.all():
-            self.assertIn(f"services/{s.slug}.svg", art.service_img(s), s.name)
-        for p in StaffProfile.objects.all():
-            self.assertIn(f"staff/{art.slugify(p.name)}.svg", art.staff_img(p), p.name)
-        for g in GalleryItem.objects.all():
-            self.assertTrue(art.gallery_img(g).endswith(".jpg") or "gallery/" in art.gallery_img(g))
+    def test_seeded_content_resolves_to_real_photographs(self):
+        for category in ServiceCategory.objects.all():
+            resolved = art.category_img(category)
+            self.assertIn("images/public/", resolved)
+            self.assertTrue(resolved.endswith(".webp"))
 
-    def test_unknown_items_fall_back_to_category_or_default(self):
-        cat = ServiceCategory.objects.get(name="Skin Care")
-        svc = Service.objects.create(category=cat, name="Brand New Thing", description="x", price=1, duration_minutes=30)
-        self.assertIn("categories/skin-care.svg", art.service_img(svc))
-        p = StaffProfile.objects.create(name="Someone New", title="t")
-        self.assertIn("staff/default.svg", art.staff_img(p))
-        self.assertIn("ui/placeholder.svg", art.art("nothing/here"))
+        for service in Service.objects.all():
+            resolved = art.service_img(service)
+            self.assertIn("images/public/", resolved, service.name)
+            self.assertTrue(resolved.endswith(".webp"), service.name)
 
-    def test_uploaded_image_beats_everything(self):
-        s = Service.objects.first()
-        s.image = SimpleUploadedFile("mine.jpg", b"x", content_type="image/jpeg")
-        s.save()
-        self.assertEqual(art.service_img(s), s.image.url)
+        for profile in StaffProfile.objects.all():
+            self.assertFalse(art.staff_img(profile))
 
-    def test_dropped_in_photo_beats_the_svg_placeholder(self):
-        s = Service.objects.get(name="Lip Blush")
+        for item in GalleryItem.objects.all():
+            self.assertIn("inspiration-", item.image.name)
+            self.assertTrue(art.is_stock_gallery(item))
+            self.assertIn("/media/gallery/inspiration-", art.gallery_img(item))
+
+    def test_unknown_items_use_their_category_photo_without_stock_staff_portraits(self):
+        category = ServiceCategory.objects.get(name="Skin Care")
+        service = Service.objects.create(category=category, name="Brand New Thing", description="x", price=1, duration_minutes=30)
+        self.assertIn("images/public/skin-treatment.webp", art.service_img(service))
+
+        profile = StaffProfile.objects.create(name="Someone New", title="t")
+        self.assertFalse(art.staff_img(profile))
+        self.assertIn("images/public/hero-portrait.webp", art.art("nothing/here"))
+
+    def test_staff_portraits_require_an_explicitly_curated_static_photo(self):
+        profile = StaffProfile.objects.first()
+        profile.photo = "staff/Shobana_mam1.jpeg"
+        profile.save()
+        self.assertFalse(art.staff_img(profile))
+
         with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / "images" / "services").mkdir(parents=True)
-            (Path(tmp) / "images" / "services" / "lip-blush.jpg").write_bytes(b"jpg")
+            photo_dir = Path(tmp) / "images" / "staff"
+            photo_dir.mkdir(parents=True)
+            (photo_dir / "dhanya-q.webp").write_bytes(b"webp")
             with override_settings(STATICFILES_DIRS=[tmp, *settings.STATICFILES_DIRS]):
-                self.assertIn("services/lip-blush.jpg", art.service_img(s))
-        art._cache.clear()                      # the photo is gone again, so the placeholder returns
-        self.assertIn("services/lip-blush.svg", art.service_img(s))
+                approved_profile = StaffProfile.objects.get(name="Dhanya Q.")
+                self.assertIn("staff/dhanya-q.webp", art.staff_img(approved_profile))
 
-    def test_public_pages_render_with_artwork(self):
+    def test_legacy_seeded_files_are_ignored_but_real_uploads_win(self):
+        category = ServiceCategory.objects.get(name="Skin Care")
+        category.image = "categories/cat-skin-care.jpg"
+        category.save()
+        self.assertIn("images/public/skin-treatment.webp", art.category_img(category))
+
+        service = Service.objects.first()
+        service.image = "services/svc-1.jpg"
+        service.save()
+        self.assertIn("images/public/", art.service_img(service))
+
+        profile = StaffProfile.objects.first()
+        profile.photo = "staff/staff-1.jpg"
+        profile.save()
+        self.assertFalse(art.staff_img(profile))
+
+        item = GalleryItem.objects.first()
+        item.image = "gallery/gal-1_Ofxgm44.jpg"
+        item.before_image = "gallery/before/gal-1-before_sZr5hte.jpg"
+        item.save()
+        self.assertTrue(art.is_stock_gallery(item))
+        self.assertFalse(art.has_gallery_before(item))
+        self.assertIn("images/public/", art.gallery_img(item))
+        self.assertEqual(art.gallery_img(item, before=True), "")
+
+        service.image = SimpleUploadedFile("mine.jpg", b"x", content_type="image/jpeg")
+        service.save()
+        self.assertEqual(art.service_img(service), service.image.url)
+
+    def test_dropped_in_photo_beats_curated_stock_fallback(self):
+        service = Service.objects.get(name="Lip Blush")
+        with tempfile.TemporaryDirectory() as tmp:
+            photo_dir = Path(tmp) / "images" / "services"
+            photo_dir.mkdir(parents=True)
+            (photo_dir / "lip-blush.jpg").write_bytes(b"jpg")
+            with override_settings(STATICFILES_DIRS=[tmp, *settings.STATICFILES_DIRS]):
+                self.assertIn("services/lip-blush.jpg", art.service_img(service))
+        art._cache.clear()
+        self.assertIn("images/public/pmu-detail.webp", art.service_img(service))
+
+    def test_public_pages_render_photographs_and_no_svg_illustrations(self):
         home = self.client.get("/").content.decode()
-        self.assertIn("images/public/hero-portrait.jpg", home)
-        self.assertIn("images/services/", home)
-        self.assertIn("images/staff/dhanya-q.svg", home)
         about = self.client.get("/about/").content.decode()
-        self.assertIn("images/academy/hero.svg", about)
-        self.assertIn("images/staff/priya-s.svg", about)
-        self.assertIn("images/services/professional-makeup-course.svg", self.client.get("/services/").content.decode())
+        services = self.client.get("/services/").content.decode()
+        gallery = self.client.get("/gallery/").content.decode()
+
+        for photo in ("hero-portrait.webp", "skin-treatment.webp", "hair-service.webp"):
+            self.assertIn(photo, home)
+        self.assertIn("academy-training.webp", about)
+        self.assertIn("images/public/", services)
+        self.assertIn("Stock inspiration", gallery)
+        self.assertIn("not as DQ client results", gallery)
+        self.assertNotIn('class="person-img"', home)
+        for html in (home, about, services, gallery):
+            self.assertNotIn(".svg", html)
 
 
 class UseStaticArtCommandTests(TestCase):
     def test_clears_only_seeded_names(self):
-        cat = ServiceCategory.objects.create(name="X", image="categories/cat-x.jpg")
+        category = ServiceCategory.objects.create(name="X", image="categories/cat-x.jpg")
         keep = ServiceCategory.objects.create(name="Y", image="categories/my-own.jpg")
         call_command("use_static_art", "--dry-run", verbosity=0)
-        cat.refresh_from_db()
-        self.assertTrue(cat.image)
+        category.refresh_from_db()
+        self.assertTrue(category.image)
         call_command("use_static_art", verbosity=0)
-        cat.refresh_from_db(); keep.refresh_from_db()
-        self.assertFalse(cat.image)
+        category.refresh_from_db()
+        keep.refresh_from_db()
+        self.assertFalse(category.image)
         self.assertEqual(keep.image.name, "categories/my-own.jpg")

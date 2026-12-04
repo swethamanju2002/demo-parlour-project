@@ -1,12 +1,15 @@
 from datetime import date, time, timedelta
 from decimal import Decimal
+from pathlib import Path
 
+from django.conf import settings
+from django.core.files.base import ContentFile
 from django.core.management.base import BaseCommand
 from django.db import transaction
+from django.core.files.storage import default_storage
 
 from accounts.models import User
 from core.models import FAQ, BusinessHour, SiteSettings, Testimonial
-from core.placeholder_art import make_art
 from enquiries.models import Enquiry
 from gallery.models import GalleryCategory, GalleryItem
 from offers.models import Offer
@@ -69,8 +72,8 @@ class Command(BaseCommand):
             BusinessHour.objects.update_or_create(weekday=day, defaults=dict(
                 opens=None if closed else time(10, 0), closes=None if closed else time(19, 30), is_closed=closed))
 
-        # Category, service and staff images are left empty on purpose: the site then shows the SVG artwork
-        # in static/images/ (or a real photo dropped there). Gallery items need real files, so they keep make_art.
+        # Category and service photography is resolved from the curated static stock photo set.
+        # Staff portraits stay empty until the salon supplies approved photographs.
         cats = {}
         for i, (n, tag, desc) in enumerate(CATEGORIES):
             c, _ = ServiceCategory.objects.get_or_create(name=n, defaults=dict(tagline=tag, description=desc, order=i))
@@ -84,16 +87,36 @@ class Command(BaseCommand):
         for i, n in enumerate(["Hair", "Skin", "Bridal", "PMU"]):
             gcats[n], _ = GalleryCategory.objects.get_or_create(slug=n.lower(), defaults=dict(name=n, order=i))
         if not GalleryItem.objects.exists():
-            plan = [("Soft waves", "Hair", False), ("Glass skin glow", "Skin", True), ("Classic bridal red lip", "Bridal", False),
-                    ("Brow definition", "PMU", True), ("Keratin shine", "Hair", True), ("Dewy bridal base", "Bridal", True),
-                    ("Hydra facial result", "Skin", False), ("Lip blush", "PMU", False), ("Layered cut", "Hair", False)]
-            for i, (t, cat, ba) in enumerate(plan):
-                item = GalleryItem(title=t, category=gcats[cat], caption="Demo artwork", is_featured=i < 6, order=i)
-                item.image.save(f"gal-{i}.jpg", make_art(f"gal-{t}", 900, 1100 if i % 3 else 1300), save=False)
-                if ba:
-                    item.before_image.save(f"gal-{i}-before.jpg", make_art(f"before-{t}", 900, 1100,
-                                           palette=("#DDDDDD", "#BFC4C9", "#7A7F87", "#9AA0A8")), save=False)
-                item.save()
+            plan = [
+                ("Hair styling inspiration", "Hair"),
+                ("Facial treatment inspiration", "Skin"),
+                ("Bridal beauty inspiration", "Bridal"),
+                ("Eye makeup inspiration", "PMU"),
+                ("Salon hair care", "Hair"),
+                ("Bridal artistry", "Bridal"),
+                ("Skin care ritual", "Skin"),
+                ("Soft lip colour", "PMU"),
+                ("Hair styling", "Hair"),
+            ]
+            photo_names = {
+                "Hair": "hair-service.webp",
+                "Skin": "skin-treatment.webp",
+                "Bridal": "bridal-beauty.webp",
+                "PMU": "pmu-detail.webp",
+            }
+            for i, (title, category) in enumerate(plan):
+                image_name = f"gallery/inspiration-{category.lower()}.webp"
+                if not default_storage.exists(image_name):
+                    image_path = Path(settings.BASE_DIR) / "static" / "images" / "public" / photo_names[category]
+                    default_storage.save(image_name, ContentFile(image_path.read_bytes()))
+                GalleryItem.objects.create(
+                    title=title,
+                    category=gcats[category],
+                    image=image_name,
+                    caption="Stock photograph for service inspiration; not a DQ client result.",
+                    is_featured=i < 6,
+                    order=i,
+                )
 
         today = timezone.localdate()
         offers = [

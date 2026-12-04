@@ -14,8 +14,8 @@
     </div>
   </div>
   <div class="hero-frame" data-parallax="0.06">
-    <div class="arch"><img src="{% static 'images/public/hero-portrait.jpg' %}" alt="Portrait of a woman with soft waves in dark hair"></div>
-    <div class="hero-badge"><strong>Grand opening</strong>Monday, 16 November, 10:30 am</div>
+    <div class="arch"><img src="{% static 'images/public/hero-portrait.webp' %}" alt="Beauty portrait, stock photography" width="800" height="1040" fetchpriority="high"></div>
+    <div class="hero-badge"><strong>Care, considered</strong>Skin · Hair · Bridal · Academy</div>
     <span class="orbit" aria-hidden="true"></span>
   </div>
 </section>
@@ -26,8 +26,8 @@
 
 <section class="intro">
   <div class="intro-art" data-reveal="clip">
-    {% with c=categories.0 %}{% if c %}{% category_img c as src %}<img class="big" src="{{ src }}" alt="{{ c.name }}" data-parallax="-0.05">{% endif %}{% endwith %}
-    {% with c=categories.3 %}{% if c %}{% category_img c as src %}<img class="small" src="{{ src }}" alt="{{ c.name }}" data-parallax="0.08">{% endif %}{% endwith %}
+    {% with c=categories.0 %}{% if c %}{% category_img c as src %}<img class="big" src="{{ src }}" alt="Facial treatment, stock photography" width="640" height="780" loading="lazy" decoding="async" data-parallax="-0.05">{% endif %}{% endwith %}
+    {% with c=categories.3 %}{% if c %}{% category_img c as src %}<img class="small" src="{{ src }}" alt="Bridal beauty, stock photography" width="640" height="780" loading="lazy" decoding="async" data-parallax="0.08">{% endif %}{% endwith %}
   </div>
   <div class="intro-copy" data-reveal>
     <h2>A salon built around a proper consultation.</h2>
@@ -45,7 +45,7 @@
   <div class="feature-grid">
     {% for s in featured %}
     <article class="feature feature-{{ forloop.counter }}" data-reveal="clip" style="--i:{{ forloop.counter0 }}">
-      {% service_img s as src %}<img src="{{ src }}" alt="{{ s.name }}" loading="lazy">
+      {% service_img s as src %}<img src="{{ src }}" alt="{{ s.category.name }} service inspiration, stock photo" width="640" height="780" loading="lazy" decoding="async">
       <div class="feature-info">
         <span class="chip">{{ s.category.name }}</span>
         <h3>{{ s.name }}</h3>
@@ -73,22 +73,22 @@
   </ul>
 </section>
 
-{% if ba_item %}
-<section class="section ba-section">
-  <div class="ba-copy" data-reveal>
-    <h2>See the difference.</h2>
-    <p>Drag the handle to compare before and after. Demonstration artwork stands in for real client photos, which are added from the admin panel.</p>
-    <a class="link-arrow" href="{% url 'gallery:list' %}">Full gallery</a>
+<section class="photo-story" aria-labelledby="photo-story-title">
+  <div class="photo-story-copy" data-reveal>
+    <p class="eyebrow-plain">The DQ approach</p>
+    <h2 id="photo-story-title">Good care starts with a conversation.</h2>
+    <p>We listen first, explain each option and shape a plan around your skin, hair and occasion.</p>
+    <a class="link-arrow" href="{% url 'core:about' %}">Get to know us</a>
   </div>
-  <div class="ba" data-ba data-reveal="clip">
-    {% gallery_img ba_item as after_src %}<img src="{{ after_src }}" alt="After: {{ ba_item.title }}">
-    <div class="ba-before">{% gallery_img ba_item True as before_src %}<img src="{{ before_src }}" alt="Before: {{ ba_item.title }}"></div>
-    <span class="ba-tag ba-tag-l">Before</span><span class="ba-tag ba-tag-r">After</span>
-    <input class="ba-range" type="range" min="0" max="100" value="50" aria-label="Compare before and after">
-    <span class="ba-handle" aria-hidden="true"></span>
-  </div>
+  <figure class="photo-story-main" data-reveal="clip">
+    <img src="{% static 'images/public/skin-treatment.webp' %}" alt="A guest receiving a facial treatment, stock photography" width="640" height="780" loading="lazy" decoding="async">
+    <figcaption>Thoughtful skin care</figcaption>
+  </figure>
+  <figure class="photo-story-detail" data-reveal="clip" style="--i:1">
+    <img src="{% static 'images/public/hair-service.webp' %}" alt="A guest receiving salon hair care, stock photography" width="640" height="780" loading="lazy" decoding="async">
+    <figcaption>Care from root to tip</figcaption>
+  </figure>
 </section>
-{% endif %}
 
 {% if offers %}
 <section class="section">
@@ -133,8 +133,8 @@
   <div class="team-row">
     {% for p in staff %}
     <figure class="person" data-reveal style="--i:{{ forloop.counter0 }}">
-      <div class="person-img">{% staff_img p as src %}<img src="{{ src }}" alt="{{ p.name }}, {{ p.title }}" loading="lazy"></div>
-      <figcaption><b>{{ p.name }}</b><span>{{ p.title }}</span></figcaption>
+      {% staff_img p as src %}{% if src %}<div class="person-img"><img src="{{ src }}" alt="{{ p.name }}, {{ p.title }}" width="800" height="1000" loading="lazy" decoding="async"></div>{% endif %}
+      <figcaption><span class="person-index">{{ forloop.counter|stringformat:"02d" }}</span><b>{{ p.name }}</b><span>{{ p.title }}</span></figcaption>
     </figure>
     {% endfor %}
   </div>
@@ -143,9 +143,10 @@
 
 {% if gallery %}
 <section class="section">
-  <div class="section-head" data-reveal><h2>From the studio</h2>{% if BRAND.instagram_url %}<a class="link-arrow" href="{{ BRAND.instagram_url }}">Follow on Instagram</a>{% else %}<a class="link-arrow" href="{% url 'gallery:list' %}">Gallery</a>{% endif %}</div>
+  <div class="section-head" data-reveal><h2>Beauty inspiration</h2>{% if BRAND.instagram_url %}<a class="link-arrow" href="{{ BRAND.instagram_url }}">Follow on Instagram</a>{% else %}<a class="link-arrow" href="{% url 'gallery:list' %}">Gallery</a>{% endif %}</div>
+  <p class="photo-disclosure">Stock photographs shown for service inspiration; they are not DQ client results.</p>
   <div class="social-grid">
-    {% for g in gallery %}<a href="{% url 'gallery:list' %}" data-reveal style="--i:{{ forloop.counter0 }}">{% gallery_img g as src %}<img src="{{ src }}" alt="{{ g.title }}" loading="lazy"></a>{% endfor %}
+    {% for g in gallery %}<a href="{% url 'gallery:list' %}" data-reveal style="--i:{{ forloop.counter0 }}">{% gallery_img g as src %}<img src="{{ src }}" alt="Stock beauty inspiration: {{ g.category.name }}" width="640" height="780" loading="lazy" decoding="async"></a>{% endfor %}
   </div>
 </section>
 {% endif %}
