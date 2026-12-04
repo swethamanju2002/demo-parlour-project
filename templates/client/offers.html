@@ -2,17 +2,18 @@
 {% block title %}Offers · {{ BRAND.name }}{% endblock %}
 {% block portal %}
 <header class="p-page">
-  <p class="kicker">Offers</p>
-  <h1>Saved for you<em>while they last.</em></h1>
+  <p class="kicker">A little extra, just for you</p>
+  <h1>Good things <em>worth looking forward to.</em></h1>
   <p class="lede">Only live offers are shown. Tell us your code when you visit, or copy it below.</p>
+  {% if offers %}<span class="p-offer-count">{{ offers|length }} live offer{{ offers|length|pluralize }} <i aria-hidden="true">✦</i></span>{% endif %}
 </header>
 <section class="p-section">
   {% if offers %}
-  <div class="offer-row">{% for o in offers %}{% include "public/_offer_card.html" %}{% endfor %}</div>
-  {% for o in offers %}{% if o.terms %}<details class="terms" data-reveal><summary>Terms for “{{ o.title }}”</summary><p>{{ o.terms }}</p></details>{% endif %}{% endfor %}
+  <div class="client-offer-grid">{% for o in offers %}{% include "client/_offer_card.html" with show_terms=True %}{% endfor %}</div>
+  <aside class="p-offers-note" data-reveal><span aria-hidden="true">✦</span><p>Found one you love? Choose a time that works for you and mention your offer code when you visit.</p><a class="btn btn-primary p-appointment-btn" href="{% url 'client:book' %}"><span class="p-appointment-icon" aria-hidden="true">+</span> Book an appointment <span class="p-appointment-arrow" aria-hidden="true">→</span></a></aside>
   {% else %}
   <div class="empty-state"><span class="es-arch" aria-hidden="true"></span><h2>No live offers right now.</h2><p>New offers are announced regularly. Check back soon.</p>
-    <a class="btn btn-primary" href="{% url 'client:book' %}">Book an appointment</a></div>
+    <a class="btn btn-primary p-appointment-btn" href="{% url 'client:book' %}"><span class="p-appointment-icon" aria-hidden="true">+</span> Book an appointment <span class="p-appointment-arrow" aria-hidden="true">→</span></a></div>
   {% endif %}
 </section>
 {% endblock %}

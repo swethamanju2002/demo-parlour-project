@@ -1,0 +1,28 @@
+{% load art static %}
+<article class="client-offer-card" data-reveal style="--i:{{ forloop.counter0 }}">
+  <div class="client-offer-photo">
+    {% if o.banner %}
+      <img src="{{ o.banner.url }}" alt="{% if o.banner|is_demo_photo %}Demo stock offer inspiration{% else %}{{ o.title }}{% endif %}" width="900" height="650" loading="lazy" decoding="async">
+    {% else %}
+      <img src="{% static 'images/demo/skin-glow.webp' %}" alt="Demo stock offer inspiration" width="1400" height="1750" loading="lazy" decoding="async">
+    {% endif %}
+    {% if o.banner|is_demo_photo or not o.banner %}<span class="client-offer-photo-note">Demo stock inspiration</span>{% endif %}
+    <span class="client-offer-expiry">Until {{ o.valid_to|date:"j M Y" }}</span>
+  </div>
+  <div class="client-offer-copy">
+    <span class="client-offer-kicker">A little something extra</span>
+    <span class="client-offer-value">{{ o.badge }}</span>
+    <h2>{{ o.title }}</h2>
+    <p class="client-offer-summary">{{ o.summary }}</p>
+    {% if o.coupon_code %}
+      <button type="button" class="p-coupon" data-copy="{{ o.coupon_code }}"><span>{{ o.coupon_code }}</span><em>Copy code</em></button>
+    {% endif %}
+    {% if show_terms and o.terms %}
+      <details class="client-offer-terms">
+        <summary>Offer details <span aria-hidden="true">+</span></summary>
+        <div>{{ o.terms|linebreaksbr }}</div>
+        {% if o.services.exists %}<p>Applies to: {% for service in o.services.all %}{{ service.name }}{% if not forloop.last %}, {% endif %}{% endfor %}.</p>{% else %}<p>Applies to all services.</p>{% endif %}
+      </details>
+    {% endif %}
+  </div>
+</article>

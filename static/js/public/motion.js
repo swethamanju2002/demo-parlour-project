@@ -32,6 +32,38 @@ const cio = new IntersectionObserver((entries) => {
 }, { threshold: .6 });
 document.querySelectorAll('[data-count]').forEach(el => cio.observe(el));
 
+/* Home hero photo picker */
+document.querySelectorAll('.hero-photo-picker').forEach(picker => {
+  const image = picker.closest('.hero-frame')?.querySelector('[data-hero-image]');
+  if (!image) return;
+  let photoRequest = 0;
+  picker.addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-hero-src]');
+    if (!button) return;
+    const request = ++photoRequest;
+    const nextPhoto = new Image();
+    nextPhoto.onload = () => {
+      if (request !== photoRequest) return;
+      image.src = button.dataset.heroSrc;
+      image.alt = button.dataset.heroAlt;
+      picker.querySelectorAll('button[data-hero-src]').forEach(option => {
+        option.setAttribute('aria-pressed', String(option === button));
+      });
+      image.classList.remove('photo-swapped');
+      void image.offsetWidth;
+      image.classList.add('photo-swapped');
+    };
+    nextPhoto.onerror = () => {
+      if (request === photoRequest) toast('Could not load that photo. Please try another look.', 'error');
+    };
+    nextPhoto.src = button.dataset.heroSrc;
+    if (nextPhoto.complete) {
+      if (nextPhoto.naturalWidth) nextPhoto.onload();
+      else nextPhoto.onerror();
+    }
+  });
+});
+
 /* Gentle parallax */
 const par = [...document.querySelectorAll('[data-parallax]')];
 if (par.length && !reduce) {
@@ -104,25 +136,98 @@ if (tabs.length) {
 const grid = document.getElementById('masonry');
 if (grid) {
   const items = [...grid.querySelectorAll('.m-item')];
+  const filters = [...document.querySelectorAll('[data-filter]')];
+  const count = document.querySelector('.gallery-count');
+  const empty = document.querySelector('.gallery-empty');
+  let filterTimer;
   items.forEach(i => i.classList.add('in'));
-  document.querySelectorAll('[data-filter]').forEach(btn => btn.addEventListener('click', () => {
-    document.querySelectorAll('[data-filter]').forEach(b => b.classList.toggle('on', b === btn));
+  filters.forEach(btn => btn.addEventListener('click', () => {
+    filters.forEach(b => {
+      const active = b === btn;
+      b.classList.toggle('on', active);
+      b.setAttribute('aria-pressed', active);
+    });
     const f = btn.dataset.filter;
     items.forEach(it => it.classList.add('fade'));
-    setTimeout(() => {
-      items.forEach(it => { it.classList.toggle('hide', f !== 'all' && it.dataset.cat !== f); });
+    clearTimeout(filterTimer);
+    filterTimer = setTimeout(() => {
+      items.forEach(it => it.classList.toggle('hide', f !== 'all' && it.dataset.cat !== f));
+      const visibleCount = items.filter(it => !it.classList.contains('hide')).length;
+      if (count) count.textContent = `${visibleCount} photo${visibleCount === 1 ? '' : 's'}`;
+      if (empty) empty.hidden = visibleCount > 0;
       requestAnimationFrame(() => items.forEach(it => it.classList.remove('fade')));
     }, reduce ? 0 : 280);
   }));
-  const dlg = document.getElementById('lightbox'), stage = dlg.querySelector('.lb-stage'), title = dlg.querySelector('.lb-title');
+  const dlg = document.getElementById('lightbox');
+  const stage = dlg.querySelector('.lb-stage');
+  const title = dlg.querySelector('.lb-title');
+  const category = dlg.querySelector('.lb-category');
+  const counter = dlg.querySelector('.lb-count');
+  const previous = dlg.querySelector('.lb-prev');
+  const next = dlg.querySelector('.lb-next');
+  let visibleItems = [];
+  let activeIndex = 0;
+  const showPhoto = (index) => {
+    activeIndex = (index + visibleItems.length) % visibleItems.length;
+    const button = visibleItems[activeIndex].querySelector('.m-open');
+    title.textContent = button.dataset.title;
+    category.textContent = button.dataset.category;
+    counter.textContent = `${activeIndex + 1} / ${visibleItems.length}`;
+    previous.disabled = visibleItems.length < 2;
+    next.disabled = visibleItems.length < 2;
+    stage.replaceChildren();
+
+    const image = (src, alt) => {
+      const el = document.createElement('img');
+      el.src = src;
+      el.alt = alt;
+      el.decoding = 'async';
+      return el;
+    };
+    if (button.dataset.before) {
+      const comparison = document.createElement('div');
+      comparison.className = 'ba';
+      comparison.dataset.ba = '';
+      comparison.append(
+        image(button.dataset.full, `After: ${button.dataset.title}`),
+      );
+      const before = document.createElement('div');
+      before.className = 'ba-before';
+      before.append(image(button.dataset.before, `Before: ${button.dataset.title}`));
+      comparison.append(before);
+      [['Before', 'ba-tag ba-tag-l'], ['After', 'ba-tag ba-tag-r']].forEach(([text, className]) => {
+        const tag = document.createElement('span');
+        tag.className = className;
+        tag.textContent = text;
+        comparison.append(tag);
+      });
+      const range = document.createElement('input');
+      range.className = 'ba-range';
+      range.type = 'range';
+      range.min = '0';
+      range.max = '100';
+      range.value = '50';
+      range.setAttribute('aria-label', 'Compare before and after');
+      comparison.append(range, Object.assign(document.createElement('span'), { className: 'ba-handle' }));
+      stage.append(comparison);
+      initBA(comparison);
+    } else {
+      stage.append(image(button.dataset.full, button.dataset.title));
+    }
+  };
   grid.addEventListener('click', (e) => {
     const b = e.target.closest('.m-open'); if (!b) return;
-    title.textContent = b.dataset.title;
-    if (b.dataset.before) {
-      stage.innerHTML = `<div class="ba" data-ba><img src="${b.dataset.full}" alt="After"><div class="ba-before"><img src="${b.dataset.before}" alt="Before"></div><span class="ba-tag ba-tag-l">Before</span><span class="ba-tag ba-tag-r">After</span><input class="ba-range" type="range" min="0" max="100" value="50" aria-label="Compare before and after"><span class="ba-handle"></span></div>`;
-      initBA(stage.querySelector('[data-ba]'));
-    } else { stage.innerHTML = `<img src="${b.dataset.full}" alt="${b.dataset.title}">`; }
+    visibleItems = items.filter(item => !item.classList.contains('hide'));
+    activeIndex = visibleItems.findIndex(item => item.contains(b));
+    showPhoto(activeIndex);
     dlg.showModal();
+  });
+  previous.addEventListener('click', () => showPhoto(activeIndex - 1));
+  next.addEventListener('click', () => showPhoto(activeIndex + 1));
+  dlg.addEventListener('keydown', (e) => {
+    if (e.target.matches('input[type="range"]')) return;
+    if (e.key === 'ArrowLeft') { e.preventDefault(); showPhoto(activeIndex - 1); }
+    if (e.key === 'ArrowRight') { e.preventDefault(); showPhoto(activeIndex + 1); }
   });
   dlg.querySelector('.lb-close').addEventListener('click', () => dlg.close());
   dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });

@@ -1,8 +1,8 @@
 {% extends "base/base.html" %}
 {% load static site_info %}
 {% block css %}
-<link rel="stylesheet" href="{% static 'css/public/site.css' %}?v=photo-redesign-1">
-<link rel="stylesheet" href="{% static 'css/public/sections.css' %}?v=photo-redesign-1">
+<link rel="stylesheet" href="{% static 'css/public/site.css' %}?v=photo-redesign-12">
+<link rel="stylesheet" href="{% static 'css/public/sections.css' %}?v=photo-redesign-10">
 {% if request.user.is_salon_admin and request.resolver_match.namespace == "admin_panel" %}
 <link rel="stylesheet" href="{% static 'css/admin/navigation.css' %}">
 {% endif %}
@@ -24,16 +24,11 @@
       {% endwith %}
       {% if user.is_authenticated %}
         <a href="{% url 'accounts:post_login' %}">My account</a>
-      {% else %}
-        <a href="{% url 'accounts:login' %}">Sign in</a>
-      {% endif %}
-      {% if user.is_authenticated and user.role == "customer" %}
-          <a class="btn btn-primary btn-small"
-            href="{% url 'client:dashboard' %}">
-              Book an appointment
-          </a>
       {% endif %}
     </nav>
+    {% if not user.is_authenticated %}
+      <a class="btn btn-primary btn-small nav-signin" href="{% url 'accounts:login' %}">Sign in</a>
+    {% endif %}
   </div>
 </header>
 
@@ -112,7 +107,7 @@
 <footer class="site-footer" id="visit">
   {% with ns=request.resolver_match.namespace %}{% if ns != "admin_panel" and ns != "client" %}
   <div class="footer-cta">
-    <img class="footer-cta-photo" src="{% static 'images/public/salon-interior.webp' %}" alt="Stock photograph of a salon interior" width="1200" height="900" loading="lazy" decoding="async">
+    <img class="footer-cta-photo" src="{% static 'images/demo/salon-interior.webp' %}" alt="Demo stock photograph of a salon interior" width="1600" height="1100" loading="lazy" decoding="async">
     <div><p class="footer-kicker">Ready when you are</p><h3>Book your first visit.</h3></div>
     <div class="footer-cta-actions">
       <a class="btn btn-primary" href="{% url 'client:dashboard' %}">Book an appointment</a>
@@ -176,4 +171,4 @@
 </footer>
 
 {% endblock %}
-{% block js %}<script src="{% static 'js/public/nav.js' %}"></script><script src="{% static 'js/public/motion.js' %}"></script>{% endblock %}
+{% block js %}<script src="{% static 'js/public/nav.js' %}"></script><script src="{% static 'js/public/motion.js' %}?v=hero-picker-3"></script>{% endblock %}

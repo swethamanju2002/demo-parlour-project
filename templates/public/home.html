@@ -3,20 +3,36 @@
 {% load static %}
 {% block title %}{{ BRAND.name }} — Skin, hair and bridal care in {{ BRAND.city }}{% endblock %}
 {% block content %}
-<section class="hero">
-  <div>
-    <p class="rise eyebrow-plain">Melur’s first large-scale salon for women</p>
-    <h1 class="rise">Care that looks like you, <em>only more radiant.</em></h1>
-    <p class="rise lede">Skin and hair care, PMU, bridal makeup and a training academy, under one roof on Therkupatty Road.</p>
+<section class="hero hero-editorial">
+  <div class="hero-copy">
+    <p class="rise hero-kicker"><span>01 — MELUR</span> Beauty, considered</p>
+    <h1 class="rise">Your beauty, <em>by design.</em></h1>
+    <p class="rise lede">A considered space for skin, hair, bridal artistry and learning. Your visit starts with a conversation, then a plan made for you.</p>
     <div class="cta rise">
-      <a class="btn btn-primary" href="{% url 'client:dashboard' %}">Book an appointment</a>
+      {% if user.is_authenticated and user.role == "customer" %}
+        <a class="btn btn-primary" href="{% url 'client:book' %}">Book an appointment</a>
+      {% elif user.is_authenticated %}
+        <a class="btn btn-primary" href="{% url 'core:contact' %}">Contact us to book</a>
+      {% else %}
+        {% url 'client:book' as booking_url %}
+        <a class="btn btn-primary" href="{% url 'accounts:login' %}?next={{ booking_url|urlencode }}">Sign in to book</a>
+      {% endif %}
       <a class="btn btn-ghost" href="#services">Explore services</a>
     </div>
+    <div class="hero-signature rise"><span>DQ</span><p>Thoughtful beauty<br>in the heart of Melur</p></div>
   </div>
   <div class="hero-frame" data-parallax="0.06">
-    <div class="arch"><img src="{% static 'images/public/hero-portrait.webp' %}" alt="Beauty portrait, stock photography" width="800" height="1040" fetchpriority="high"></div>
-    <div class="hero-badge"><strong>Care, considered</strong>Skin · Hair · Bridal · Academy</div>
-    <span class="orbit" aria-hidden="true"></span>
+    <div class="hero-image hero-image-main"><img data-hero-image src="{% static 'images/public/bridal-beauty.webp' %}" alt="Stock photo of bridal makeup inspiration" width="640" height="780" fetchpriority="high"></div>
+    <div class="hero-image hero-image-detail"><img src="{% static 'images/public/pmu-detail.webp' %}" alt="Stock photo of makeup application inspiration" width="640" height="780" loading="eager" decoding="async"></div>
+    <div class="hero-badge"><strong>Find your ritual</strong><span>Skin · Hair · Bridal · Academy</span></div>
+    <span class="hero-photo-note">Demo stock inspiration</span>
+    <span class="hero-glow-stamp"><span aria-hidden="true">✦</span><b>Made for you</b><small>Care with intention</small></span>
+    <div class="hero-photo-picker" role="group" aria-label="Explore beauty inspiration">
+      <span>Explore a look</span>
+      <button type="button" aria-pressed="true" data-hero-src="{% static 'images/public/bridal-beauty.webp' %}" data-hero-alt="Stock photo of bridal makeup inspiration">Bridal</button>
+      <button type="button" aria-pressed="false" data-hero-src="{% static 'images/public/skin-treatment.webp' %}" data-hero-alt="Stock photo of a facial treatment">Skin</button>
+      <button type="button" aria-pressed="false" data-hero-src="{% static 'images/public/hair-service.webp' %}" data-hero-alt="Stock photo of a hair styling service">Hair</button>
+    </div>
   </div>
 </section>
 
@@ -26,8 +42,9 @@
 
 <section class="intro">
   <div class="intro-art" data-reveal="clip">
-    {% with c=categories.0 %}{% if c %}{% category_img c as src %}<img class="big" src="{{ src }}" alt="Facial treatment, stock photography" width="640" height="780" loading="lazy" decoding="async" data-parallax="-0.05">{% endif %}{% endwith %}
-    {% with c=categories.3 %}{% if c %}{% category_img c as src %}<img class="small" src="{{ src }}" alt="Bridal beauty, stock photography" width="640" height="780" loading="lazy" decoding="async" data-parallax="0.08">{% endif %}{% endwith %}
+    {% with c=categories.0 %}{% if c %}{% category_img c as src %}<div class="intro-photo-main"><img src="{{ src }}" alt="{% if c.image|is_demo_photo %}Demo facial treatment inspiration{% else %}Skin care service image{% endif %}" width="1400" height="1750" loading="lazy" decoding="async"></div>{% endif %}{% endwith %}
+    {% with c=categories.3 %}{% if c %}{% category_img c as src %}<div class="intro-photo-detail"><img src="{{ src }}" alt="{% if c.image|is_demo_photo %}Demo bridal beauty inspiration{% else %}Bridal beauty service image{% endif %}" width="640" height="780" loading="lazy" decoding="async"></div>{% endif %}{% endwith %}
+    <span class="intro-photo-note">A little care goes a long way</span>
   </div>
   <div class="intro-copy" data-reveal>
     <h2>A salon built around a proper consultation.</h2>
@@ -45,12 +62,23 @@
   <div class="feature-grid">
     {% for s in featured %}
     <article class="feature feature-{{ forloop.counter }}" data-reveal="clip" style="--i:{{ forloop.counter0 }}">
-      {% service_img s as src %}<img src="{{ src }}" alt="{{ s.category.name }} service inspiration, stock photo" width="640" height="780" loading="lazy" decoding="async">
+      {% service_img s as src %}<img src="{{ src }}" alt="{% if s.image|is_demo_photo %}{{ s.name }} inspiration, demo stock photo{% else %}{{ s.name }} service photo{% endif %}" width="1200" height="1500" loading="lazy" decoding="async">
       <div class="feature-info">
         <span class="chip">{{ s.category.name }}</span>
         <h3>{{ s.name }}</h3>
         <p>{{ s.duration_label }} · ₹{{ s.price|floatformat:"-2" }}</p>
-        <a class="btn btn-primary btn-small" href="{% if s.is_bookable %}{% url 'client:dashboard' %}?service={{ s.pk }}{% else %}{% url 'core:contact' %}{% endif %}">{% if s.is_bookable %}Book now{% else %}Enquire{% endif %}</a>
+        {% if s.is_bookable %}
+          {% if user.is_authenticated and user.role == "customer" %}
+            <a class="btn btn-primary btn-small" href="{% url 'client:book' %}?service={{ s.pk }}">Book now</a>
+          {% elif user.is_authenticated %}
+            <a class="btn btn-primary btn-small" href="{% url 'core:contact' %}?interest={{ s.name|urlencode }}">Ask about this service</a>
+          {% else %}
+            {% url 'client:book' as booking_url %}
+            <a class="btn btn-primary btn-small" href="{% url 'accounts:login' %}?next={{ booking_url|urlencode }}%3Fservice%3D{{ s.pk }}">Sign in to book</a>
+          {% endif %}
+        {% else %}
+          <a class="btn btn-primary btn-small" href="{% url 'core:contact' %}?interest={{ s.name|urlencode }}">Enquire</a>
+        {% endif %}
       </div>
     </article>
     {% endfor %}
@@ -81,11 +109,11 @@
     <a class="link-arrow" href="{% url 'core:about' %}">Get to know us</a>
   </div>
   <figure class="photo-story-main" data-reveal="clip">
-    <img src="{% static 'images/public/skin-treatment.webp' %}" alt="A guest receiving a facial treatment, stock photography" width="640" height="780" loading="lazy" decoding="async">
+    <img src="{% static 'images/demo/skin-glow.webp' %}" alt="A guest receiving a facial treatment, demo stock photography" width="1400" height="1750" loading="lazy" decoding="async">
     <figcaption>Thoughtful skin care</figcaption>
   </figure>
   <figure class="photo-story-detail" data-reveal="clip" style="--i:1">
-    <img src="{% static 'images/public/hair-service.webp' %}" alt="A guest receiving salon hair care, stock photography" width="640" height="780" loading="lazy" decoding="async">
+    <img src="{% static 'images/demo/hair-styling.webp' %}" alt="A guest receiving hair styling, demo stock photography" width="1400" height="1750" loading="lazy" decoding="async">
     <figcaption>Care from root to tip</figcaption>
   </figure>
 </section>
@@ -133,7 +161,7 @@
   <div class="team-row">
     {% for p in staff %}
     <figure class="person" data-reveal style="--i:{{ forloop.counter0 }}">
-      {% staff_img p as src %}{% if src %}<div class="person-img"><img src="{{ src }}" alt="{{ p.name }}, {{ p.title }}" width="800" height="1000" loading="lazy" decoding="async"></div>{% endif %}
+      {% staff_img p as src %}{% if src %}<div class="person-img"><img src="{{ src }}" alt="{% if src|is_demo_photo %}Demo stock portrait for {{ p.name }}{% else %}{{ p.name }}, {{ p.title }}{% endif %}" width="1000" height="1250" loading="lazy" decoding="async">{% if src|is_demo_photo %}<span class="person-photo-note">Demo portrait</span>{% endif %}</div>{% endif %}
       <figcaption><span class="person-index">{{ forloop.counter|stringformat:"02d" }}</span><b>{{ p.name }}</b><span>{{ p.title }}</span></figcaption>
     </figure>
     {% endfor %}
@@ -146,7 +174,7 @@
   <div class="section-head" data-reveal><h2>Beauty inspiration</h2>{% if BRAND.instagram_url %}<a class="link-arrow" href="{{ BRAND.instagram_url }}">Follow on Instagram</a>{% else %}<a class="link-arrow" href="{% url 'gallery:list' %}">Gallery</a>{% endif %}</div>
   <p class="photo-disclosure">Stock photographs shown for service inspiration; they are not DQ client results.</p>
   <div class="social-grid">
-    {% for g in gallery %}<a href="{% url 'gallery:list' %}" data-reveal style="--i:{{ forloop.counter0 }}">{% gallery_img g as src %}<img src="{{ src }}" alt="Stock beauty inspiration: {{ g.category.name }}" width="640" height="780" loading="lazy" decoding="async"></a>{% endfor %}
+    {% for g in gallery %}<a href="{% url 'gallery:list' %}" data-reveal style="--i:{{ forloop.counter0 }}">{% gallery_img g as src %}<img src="{{ src }}" alt="{% if g|is_stock_gallery %}Stock beauty inspiration: {{ g.category.name }}{% else %}{{ g.title }}{% endif %}" width="800" height="800" loading="lazy" decoding="async">{% if g|is_stock_gallery %}<span class="social-photo-note">Stock inspiration</span>{% endif %}</a>{% endfor %}
   </div>
 </section>
 {% endif %}

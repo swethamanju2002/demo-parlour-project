@@ -10,11 +10,23 @@ The public pages now use the genuine stock photographs listed below. All seven f
 | `public/salon-interior.webp` | 1200 x 900 / 4:3 | Contact fallback and public footer CTA; explicitly not DQ premises | [Unsplash photo jsuWg7IXx1k](https://unsplash.com/photos/jsuWg7IXx1k) | Greg Trowman | Unsplash License |
 | `public/skin-treatment.webp` | 640 x 780 / 32:39 | Skin category/services, photo story, gallery inspiration | [Unsplash photo RbIcMsh0NSk](https://unsplash.com/photos/RbIcMsh0NSk) | Kimia Kazemi | Unsplash License |
 | `public/hair-service.webp` | 640 x 780 / 32:39 | Hair category/services, photo story, gallery inspiration | [Unsplash photo Md_DhaFsnCQ](https://unsplash.com/photos/Md_DhaFsnCQ) | Lindsay Cash | Unsplash License |
-| `public/bridal-beauty.webp` | 640 x 780 / 32:39 | Bridal category/services and gallery inspiration | [Unsplash photo ohENjR9w0bk](https://unsplash.com/photos/ohENjR9w0bk) | Alok Verma | Unsplash License |
+| `public/bridal-beauty.webp` | 640 x 780 / 32:39 | Home hero, Bridal category/services and gallery inspiration | [Unsplash photo ohENjR9w0bk](https://unsplash.com/photos/ohENjR9w0bk) | Alok Verma | Unsplash License |
 | `public/academy-training.webp` | 900 x 675 / 4:3 | Academy page and category fallback | [Unsplash photo kYXsHF7Zr6E](https://unsplash.com/photos/kYXsHF7Zr6E) | Cosmetica India Academy | Unsplash License |
-| `public/pmu-detail.webp` | 640 x 780 / 32:39 | PMU category/services and gallery inspiration | [Unsplash photo 9pszsLaXh7A](https://unsplash.com/photos/9pszsLaXh7A) | Chalo Garcia (`@photosbychalo`) | Unsplash License; retain the requested photographer credit |
+| `public/pmu-detail.webp` | 640 x 780 / 32:39 | Home hero detail, PMU category/services and gallery inspiration | [Unsplash photo 9pszsLaXh7A](https://unsplash.com/photos/9pszsLaXh7A) | Chalo Garcia (`@photosbychalo`) | Unsplash License; retain the requested photographer credit |
 
 The source pages were checked for Unsplash's free-use terms when these assets were acquired. Confirm current terms before reuse outside this project. The PMU photo page did not load during verification; its Unsplash photo ID and requested photographer credit are recorded above.
+
+## Seeded demo photo collection
+
+The local files in `demo/` are used for richer demo records and are copied into `media/demo/` by `python manage.py seed_demo`. They are identified throughout the UI as demo/stock inspiration; the team portraits are not represented as the actual DQ team, and the interior is not represented as the salon premises. These optimized copies contain no embedded source metadata. Their original Unsplash source URLs and photographer names must be added here before the collection is redistributed outside this project.
+
+| Local files | Intended use |
+|---|---|
+| `demo/hero-portrait.webp`, `demo/team-01.webp`–`team-04.webp` | Hero/About art and demo staff portraits |
+| `demo/skin-facial.webp`, `skin-glow.webp`, `skin-care.webp`, `spa-ritual.webp` | Service and gallery inspiration |
+| `demo/hair-styling.webp` | Hair service and gallery inspiration |
+| `demo/makeup-products.webp`, `makeup-tools.webp` | Makeup and PMU service/gallery inspiration |
+| `demo/salon-interior.webp` | Clearly labelled contact/footer placeholder |
 
 ## Remaining asset acquisition list
 

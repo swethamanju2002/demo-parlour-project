@@ -62,7 +62,7 @@
 
 .appointment-filters input,
 .appointment-filters select,
-.appointment-detail-grid select,
+.appointment-card select,
 .appointment-card textarea {
   min-height: 44px;
   border: 1px solid var(--line);
@@ -71,6 +71,25 @@
   background: white;
   color: var(--ink);
   font: inherit;
+}
+
+.appointment-card select,
+.appointment-card textarea {
+  width: 100%;
+}
+
+.appointment-card form label {
+  display: block;
+  margin: 1rem 0 .45rem;
+  color: var(--ink-soft);
+  font-size: .88rem;
+  font-weight: 500;
+}
+
+.appointment-card select:focus-visible,
+.appointment-card textarea:focus-visible {
+  outline: 2px solid var(--ribbon);
+  outline-offset: 2px;
 }
 
 .appointment-filters input[type="search"] {

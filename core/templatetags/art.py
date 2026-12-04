@@ -93,7 +93,10 @@ def art(path, *fallbacks):
 @register.simple_tag
 def service_img(service):
     if service.image and not _is_seeded_file(service.image, _SEEDED_SERVICE):
-        return service.image.url
+        if not service.image.name.startswith("demo/"):
+            return service.image.url
+        curated = _resolve_photo(f"services/{service.slug}")
+        return curated or service.image.url
     return resolve(f"services/{service.slug}", f"categories/{service.category.slug}")
 
 
@@ -106,7 +109,12 @@ def category_img(category):
 
 @register.simple_tag
 def staff_img(profile):
-    return _resolve_photo(f"staff/{slugify(profile.name)}")
+    curated = _resolve_photo(f"staff/{slugify(profile.name)}")
+    if curated:
+        return curated
+    if profile.photo and profile.photo.name.startswith("demo/"):
+        return profile.photo.url
+    return None
 
 
 @register.simple_tag
@@ -128,6 +136,7 @@ def is_stock_gallery(item):
     name = item.image.name if item.image else ""
     return (
         not name
+        or name.startswith("demo/")
         or _SEEDED_GALLERY.fullmatch(name)
         or name.startswith("gallery/inspiration-")
     )
@@ -136,3 +145,11 @@ def is_stock_gallery(item):
 @register.filter
 def has_gallery_before(item):
     return bool(item.before_image) and not _SEEDED_BEFORE.fullmatch(item.before_image.name)
+
+
+@register.filter
+def is_demo_photo(image):
+    if not image:
+        return False
+    name = getattr(image, "name", "") or (image if isinstance(image, str) else "")
+    return name.startswith("demo/") or "/images/demo/" in name or "/media/demo/" in name

@@ -1,14 +1,25 @@
 {% load art %}
-<article class="svc-card" data-reveal style="--i:{{ forloop.counter0 }}">
+<article class="svc-card{% if forloop.first %} svc-card-featured{% endif %}" data-reveal style="--i:{{ forloop.counter0 }}">
   <a class="svc-media" href="{% url 'services:list' %}#{{ s.category.slug }}" tabindex="-1" aria-hidden="true">
     {% service_img s as src %}<img src="{{ src }}" alt="{{ s.name }}, {{ s.category.name }} treatment" width="900" height="1100" loading="lazy">
     <span class="svc-cat">{{ s.category.name }}</span>
+    {% if s.image|is_demo_photo %}<span class="svc-demo-note">Demo photo</span>{% endif %}
+    <span class="svc-duration">{{ s.duration_label }}</span>
   </a>
   <div class="svc-body">
+    <span class="svc-kicker">{% if forloop.first %}Signature experience{% else %}{{ s.category.name }}{% endif %}</span>
     <h3>{{ s.name }}</h3>
     <p>{{ s.description }}</p>
-    <div class="svc-meta"><span class="price">₹{{ s.price|floatformat:"-2" }}</span><span class="dur">{{ s.duration_label }}</span></div>
-    {% if s.is_bookable %}<a class="btn btn-ink btn-small" href="{% url 'client:dashboard' %}?service={{ s.pk }}">Book now</a>
+    <div class="svc-meta"><span><small>From</small><strong class="price">₹{{ s.price|floatformat:"-2" }}</strong><small class="svc-inline-duration">{{ s.duration_label }}</small></span></div>
+    {% if s.is_bookable %}
+      {% if user.is_authenticated and user.role == "customer" %}
+        <a class="btn btn-ink btn-small" href="{% url 'client:book' %}?service={{ s.pk }}">Book this service</a>
+      {% elif user.is_authenticated %}
+        <a class="btn btn-ghost btn-small" href="{% url 'core:contact' %}?interest={{ s.name|urlencode }}">Ask about this service</a>
+      {% else %}
+        {% url 'client:book' as booking_url %}
+        <a class="btn btn-ink btn-small" href="{% url 'accounts:login' %}?next={{ booking_url|urlencode }}%3Fservice%3D{{ s.pk }}">Sign in to book</a>
+      {% endif %}
     {% else %}<a class="btn btn-ghost btn-small" href="{% url 'core:contact' %}?interest={{ s.name|urlencode }}">Enquire</a>{% endif %}
   </div>
 </article>

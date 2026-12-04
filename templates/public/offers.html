@@ -1,18 +1,45 @@
 {% extends "base/public.html" %}
+{% load art %}
+{% load static %}
 {% block title %}Offers · {{ BRAND.name }}{% endblock %}
 {% block content %}
 {% include "public/_page_head.html" with crumb="Offers" heading="Current offers." lede="Only live offers are shown. Use a code when you book or at the counter." %}
-<section class="section">
-  <div class="offer-row offer-row-wide">
+<section class="section offers-page">
+  <div class="offers-intro" data-reveal>
+    <div><p class="eyebrow-plain">A little something extra</p><h2>Make your next visit even sweeter.</h2></div>
+    <span>{{ offers|length }} live offer{{ offers|length|pluralize }}</span>
+  </div>
+  <div class="offer-board">
     {% for o in offers %}
-      {% include "public/_offer_card.html" %}
+      <article class="offer-deal" data-reveal style="--i:{{ forloop.counter0 }}">
+        <div class="offer-deal-image">
+          {% if o.banner %}<img src="{{ o.banner.url }}" alt="{% if o.banner|is_demo_photo %}Demo offer inspiration{% else %}{{ o.title }}{% endif %}" width="900" height="650" loading="lazy" decoding="async">
+          {% else %}<img src="{% static 'images/demo/skin-glow.webp' %}" alt="Demo stock offer inspiration" width="900" height="650" loading="lazy" decoding="async">{% endif %}
+          {% if o.banner|is_demo_photo or not o.banner %}<span class="offer-photo-note">Demo stock inspiration</span>{% endif %}
+          <span class="offer-deal-number">{{ forloop.counter|stringformat:"02d" }}</span>
+        </div>
+        <div class="offer-deal-copy">
+          <span class="offer-kicker">Limited-time treat</span>
+          <span class="offer-deal-value">{{ o.badge }}</span>
+          <h3>{{ o.title }}</h3>
+          <p>{{ o.summary }}</p>
+          <div class="offer-deal-footer">
+            <span class="offer-valid">Until {{ o.valid_to|date:"j M Y" }}</span>
+            {% if o.coupon_code %}<button type="button" class="coupon" data-copy="{{ o.coupon_code }}"><span>{{ o.coupon_code }}</span><em>Copy</em></button>{% endif %}
+          </div>
+        </div>
+      </article>
     {% empty %}
-      <p class="empty">There are no live offers right now. Follow us or message us on WhatsApp to hear about the next one.</p>
+      <p class="empty offer-empty">There are no live offers right now. Follow us or message us on WhatsApp to hear about the next one.</p>
     {% endfor %}
   </div>
-  {% for o in offers %}{% if o.terms %}
-  <details class="terms" data-reveal><summary>Terms for “{{ o.title }}”</summary><p>{{ o.terms }}</p>
-    {% if o.services.exists %}<p>Applies to: {% for s in o.services.all %}{{ s.name }}{% if not forloop.last %}, {% endif %}{% endfor %}.</p>{% else %}<p>Applies to all services.</p>{% endif %}</details>
-  {% endif %}{% endfor %}
+  {% if offers %}
+  <div class="offer-terms">
+    {% for o in offers %}{% if o.terms %}
+    <details class="terms" data-reveal><summary><span>{{ forloop.counter|stringformat:"02d" }}</span> Terms for “{{ o.title }}”</summary><div class="terms-copy">{{ o.terms|linebreaksbr }}</div>
+      {% if o.services.exists %}<p>Applies to: {% for s in o.services.all %}{{ s.name }}{% if not forloop.last %}, {% endif %}{% endfor %}.</p>{% else %}<p>Applies to all services.</p>{% endif %}</details>
+    {% endif %}{% endfor %}
+  </div>
+  {% endif %}
 </section>
 {% endblock %}

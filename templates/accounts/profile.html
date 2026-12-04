@@ -1,12 +1,21 @@
 {% extends "base/public.html" %}
 {% block title %}Profile · {{ BRAND.name }}{% endblock %}
 {% block content %}
-<div class="auth" style="grid-template-columns:1fr">
-  <main>
-    <h1>Your profile</h1>
+<div class="auth auth-profile">
+  <aside class="auth-side auth-side-profile">
+    <span class="auth-avatar" aria-hidden="true">{% if request.user.avatar %}<img src="{{ request.user.avatar.url }}" alt="">{% else %}{{ request.user.first_name|default:request.user.username|slice:":1"|upper }}{% endif %}</span>
+    <p class="auth-side-kicker">Your details</p>
+    <h2>Make it yours.</h2>
+    <p>Keep your contact details current so we can make every visit feel effortless.</p>
+    <span class="auth-side-note">Your account is private to you.</span>
+  </aside>
+  <main class="auth-main">
+    <p class="auth-eyebrow">ACCOUNT SETTINGS</p>
+    <h1>Your profile <em>the details that keep us in touch.</em></h1>
+    <p class="auth-intro">Update your contact information and profile photo below.</p>
     <form method="post" enctype="multipart/form-data" novalidate>{% csrf_token %}
       {% include "accounts/_form_fields.html" %}
-      <button class="btn btn-primary" type="submit">Save changes</button>
+      <button class="btn btn-primary auth-submit" type="submit">Save changes <span aria-hidden="true">→</span></button>
     </form>
   </main>
 </div>

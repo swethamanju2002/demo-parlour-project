@@ -3,19 +3,21 @@
 {% block portal %}
 <header class="p-hero">
   <div class="p-hero-copy">
-    <p class="eyebrow-plain p-rise">{{ greeting }}</p>
+    <p class="eyebrow-plain p-rise p-welcome-kicker">{{ greeting }} <span>·</span> YOUR DQ SPACE</p>
     <h1 class="p-rise">{{ user.first_name|default:user.username }}<em>your visits, all in one place.</em></h1>
+    <p class="p-welcome-note p-rise">A little time for yourself looks good on you.</p>
     <div class="p-cta p-rise">
-      <a class="btn btn-primary" href="{% url 'client:book' %}">Book an appointment</a>
-      <a class="btn btn-ghost" href="{% url 'client:bookings' %}">All bookings</a>
+      <a class="btn btn-primary p-appointment-btn" href="{% url 'client:book' %}"><span class="p-appointment-icon" aria-hidden="true">+</span> Book an appointment <span class="p-appointment-arrow" aria-hidden="true">→</span></a>
+      <a class="btn btn-ghost p-bookings-btn" href="{% url 'client:bookings' %}">View my bookings <span aria-hidden="true">↗</span></a>
     </div>
   </div>
-  <dl class="p-stats p-rise">
-    <div><dt>Upcoming</dt><dd data-count="{{ upcoming|length }}">0</dd></div>
-    <div><dt>Awaiting confirmation</dt><dd data-count="{{ pending|length }}">0</dd></div>
-    <div><dt>Visits completed</dt><dd data-count="{{ totals.completed }}">0</dd></div>
+  <dl class="p-stats p-rise" aria-label="Your visit summary">
+    <div><dt>Upcoming</dt><dd data-count="{{ upcoming|length }}">0</dd><small>on your calendar</small></div>
+    <div><dt>Awaiting confirmation</dt><dd data-count="{{ pending|length }}">0</dd><small>we’ll be in touch</small></div>
+    <div><dt>Visits completed</dt><dd data-count="{{ totals.completed }}">0</dd><small>and counting</small></div>
   </dl>
-  <span class="p-arch" aria-hidden="true"></span>
+  <span class="p-orbit p-orbit-one" aria-hidden="true"></span><span class="p-orbit p-orbit-two" aria-hidden="true"></span>
+  <span class="p-hero-index" aria-hidden="true">DQ / 01</span>
 </header>
 
 <section class="p-section">
@@ -36,7 +38,7 @@
     <span class="es-arch" aria-hidden="true"></span>
     <h2>Nothing booked yet.</h2>
     <p>Pick a treatment, choose a time that suits you, and we will take care of the rest.</p>
-    <a class="btn btn-primary" href="{% url 'client:book' %}">Book your first visit</a>
+    <a class="btn btn-primary p-appointment-btn" href="{% url 'client:book' %}"><span class="p-appointment-icon" aria-hidden="true">+</span> Book your first visit <span class="p-appointment-arrow" aria-hidden="true">→</span></a>
   </div>
   {% endif %}
 </section>
@@ -65,7 +67,7 @@
 {% if offers %}
 <section class="p-section p-mist">
   <div class="p-head" data-reveal><h2>Offers for you</h2><a class="link-arrow" href="{% url 'client:offers' %}">All offers</a></div>
-  <div class="offer-row">{% for o in offers %}{% include "public/_offer_card.html" %}{% endfor %}</div>
+  <div class="client-offer-grid">{% for o in offers %}{% include "client/_offer_card.html" %}{% endfor %}</div>
 </section>
 {% endif %}
 

@@ -4,26 +4,37 @@
 {% block content %}
 {% include "public/_page_head.html" with crumb="Gallery" heading="Beauty inspiration." lede="Browse photographs by speciality. Stock images are shown for inspiration, not as DQ client results." %}
 <section class="section">
-  <div class="filters" role="group" aria-label="Filter gallery">
-    <button class="chip-btn on" data-filter="all">All</button>
-    {% for c in categories %}<button class="chip-btn" data-filter="{{ c.slug }}">{{ c.name }}</button>{% endfor %}
+  <div class="gallery-intro">
+    <div><p class="eyebrow-plain">A visual moodboard</p><h2>Small details. Beautiful moments.</h2><p>Explore looks and treatments by speciality.</p><p class="gallery-disclosure">Demo stock photos are inspiration, not DQ client results.</p></div>
+    <div class="gallery-total"><strong>{{ items|length|stringformat:"02d" }}</strong><span>photographs<br>to explore</span></div>
   </div>
-  <div class="masonry" id="masonry">
+  <div class="gallery-toolbar">
+    <div class="filters" role="group" aria-label="Filter gallery">
+      <button class="chip-btn on" type="button" data-filter="all" aria-pressed="true">All photos</button>
+      {% for c in categories %}<button class="chip-btn" type="button" data-filter="{{ c.slug }}" aria-pressed="false">{{ c.name }}</button>{% endfor %}
+    </div>
+    <p class="gallery-count" aria-live="polite">{{ items|length }} photo{{ items|length|pluralize }}</p>
+  </div>
+  <div class="gallery-masonry" id="masonry">
     {% for g in items %}
-    <figure class="m-item" data-cat="{{ g.category.slug }}" data-reveal style="--i:{{ forloop.counter0|add:0 }}">
+    <figure class="m-item" data-cat="{{ g.category.slug }}" data-reveal style="--i:{{ forloop.counter0 }}">
       {% gallery_img g as full_src %}{% gallery_img g True as before_src %}
-      <button class="m-open" type="button" aria-label="View {{ g.title }}" data-full="{{ full_src }}" data-before="{% if g|has_gallery_before %}{{ before_src }}{% endif %}" data-title="{{ g.title }}">
-        <img src="{{ full_src }}" alt="{% if g|is_stock_gallery %}Stock beauty inspiration: {{ g.category.name }}{% else %}{{ g.title }}{% endif %}" width="640" height="780" loading="lazy" decoding="async">
-        {% if g|is_stock_gallery %}<span class="m-badge">Stock inspiration</span>{% elif g|has_gallery_before %}<span class="m-badge">Before / after</span>{% endif %}
+      <button class="m-open" type="button" aria-label="View {{ g.title }}" data-full="{{ full_src }}" data-before="{% if g|has_gallery_before %}{{ before_src }}{% endif %}" data-title="{{ g.title }}" data-category="{{ g.category.name }}">
+        <img src="{{ full_src }}" alt="{% if g|is_stock_gallery %}Stock beauty inspiration: {{ g.category.name }}{% else %}{{ g.title }}{% endif %}" width="800" height="600" loading="lazy" decoding="async">
+        {% if g|is_stock_gallery %}<span class="m-badge">Demo stock</span>{% elif g|has_gallery_before %}<span class="m-badge">Before / after</span>{% endif %}
+        <span class="m-view" aria-hidden="true">Open image <span>↗</span></span>
       </button>
-      <figcaption>{{ g.title }}</figcaption>
+      <figcaption><span class="m-caption-category">{{ g.category.name }}</span><span>{{ g.title }}</span><span class="m-index">{{ forloop.counter|stringformat:"02d" }}</span></figcaption>
     </figure>
     {% empty %}<p class="empty">Photos are on the way.</p>{% endfor %}
   </div>
+  <p class="empty gallery-empty" hidden>No photos in this speciality just yet. Choose another category to keep exploring.</p>
 </section>
 <dialog class="lightbox" id="lightbox" aria-label="Image preview">
   <button class="lb-close" type="button" aria-label="Close">×</button>
+  <button class="lb-nav lb-prev" type="button" aria-label="Previous photo">←</button>
+  <button class="lb-nav lb-next" type="button" aria-label="Next photo">→</button>
   <div class="lb-stage"></div>
-  <p class="lb-title"></p>
+  <div class="lb-caption"><span class="lb-category"></span><p class="lb-title"></p><span class="lb-count" aria-live="polite"></span></div>
 </dialog>
 {% endblock %}

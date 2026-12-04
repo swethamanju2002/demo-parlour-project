@@ -2,12 +2,16 @@ import tempfile
 from pathlib import Path
 
 from django.conf import settings
+from django.contrib.auth import authenticate
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.files.storage import default_storage
 from django.core.management import call_command
 from django.test import TestCase, override_settings
 
 from core.templatetags import art
+from bookings.models import Booking
 from gallery.models import GalleryItem
+from offers.models import Offer
 from services.models import Service, ServiceCategory
 from staff.models import StaffProfile
 
@@ -21,29 +25,59 @@ class ArtTagTests(TestCase):
     def setUpTestData(cls):
         call_command("seed_demo", verbosity=0)
 
-    def test_seed_leaves_category_service_staff_images_empty(self):
-        self.assertFalse(any(c.image for c in ServiceCategory.objects.all()))
-        self.assertFalse(any(s.image for s in Service.objects.all()))
-        self.assertFalse(any(p.photo for p in StaffProfile.objects.all()))
+    def test_seed_populates_admin_image_fields_with_demo_photos(self):
+        self.assertTrue(all(c.image.name.startswith("demo/") for c in ServiceCategory.objects.all()))
+        self.assertTrue(all(s.image.name.startswith("demo/") for s in Service.objects.all()))
+        self.assertTrue(all(p.photo.name.startswith("demo/") for p in StaffProfile.objects.all()))
+        self.assertTrue(all(o.banner.name.startswith("demo/") for o in Offer.objects.all()))
+
+    def test_seed_creates_login_ready_demo_admin_and_customer_bookings(self):
+        admin = authenticate(username="admin_demo", password="DQAdmin#2026")
+        self.assertIsNotNone(admin)
+        self.assertTrue(admin.is_salon_admin)
+        self.assertGreater(Booking.objects.filter(customer__username="demo_customer").count(), 0)
+
+    def test_seed_preserves_a_real_uploaded_service_image(self):
+        service = Service.objects.get(name="Signature Hydra Facial")
+        service.image = "services/salon-approved.webp"
+        service.save()
+
+        call_command("seed_demo", verbosity=0)
+
+        service.refresh_from_db()
+        self.assertEqual(service.image.name, "services/salon-approved.webp")
 
     def test_seeded_content_resolves_to_real_photographs(self):
+        image_fields = [
+            *(category.image for category in ServiceCategory.objects.all()),
+            *(service.image for service in Service.objects.all()),
+            *(profile.photo for profile in StaffProfile.objects.all()),
+            *(item.image for item in GalleryItem.objects.all()),
+            *(offer.banner for offer in Offer.objects.all()),
+        ]
+        self.assertTrue(all(default_storage.exists(image.name) for image in image_fields))
+
         for category in ServiceCategory.objects.all():
             resolved = art.category_img(category)
-            self.assertIn("images/public/", resolved)
+            self.assertIn("/media/demo/", resolved)
             self.assertTrue(resolved.endswith(".webp"))
 
-        for service in Service.objects.all():
+        services = list(Service.objects.all())
+        resolved_services = set()
+        for service in services:
             resolved = art.service_img(service)
-            self.assertIn("images/public/", resolved, service.name)
+            self.assertIn("/media/demo/", resolved, service.name)
             self.assertTrue(resolved.endswith(".webp"), service.name)
+            resolved_services.add(resolved)
+        self.assertEqual(len(resolved_services), len(services), "Each seeded service should have its own photo.")
 
         for profile in StaffProfile.objects.all():
-            self.assertFalse(art.staff_img(profile))
+            self.assertIn("/media/demo/", art.staff_img(profile))
 
         for item in GalleryItem.objects.all():
-            self.assertIn("inspiration-", item.image.name)
+            self.assertTrue(item.image.name.startswith("demo/"))
             self.assertTrue(art.is_stock_gallery(item))
-            self.assertIn("/media/gallery/inspiration-", art.gallery_img(item))
+            self.assertEqual(item.image.url, art.gallery_img(item))
 
     def test_unknown_items_use_their_category_photo_without_stock_staff_portraits(self):
         category = ServiceCategory.objects.get(name="Skin Care")
@@ -106,22 +140,34 @@ class ArtTagTests(TestCase):
             with override_settings(STATICFILES_DIRS=[tmp, *settings.STATICFILES_DIRS]):
                 self.assertIn("services/lip-blush.jpg", art.service_img(service))
         art._cache.clear()
-        self.assertIn("images/public/pmu-detail.webp", art.service_img(service))
+        self.assertIn("/media/demo/service-lip.webp", art.service_img(service))
 
     def test_public_pages_render_photographs_and_no_svg_illustrations(self):
         home = self.client.get("/").content.decode()
         about = self.client.get("/about/").content.decode()
         services = self.client.get("/services/").content.decode()
         gallery = self.client.get("/gallery/").content.decode()
+        offers = self.client.get("/offers/").content.decode()
+        contact = self.client.get("/contact/").content.decode()
 
-        for photo in ("hero-portrait.webp", "skin-treatment.webp", "hair-service.webp"):
+        for photo in ("hero-portrait.webp", "service-hydra.webp", "skin-glow.webp"):
             self.assertIn(photo, home)
+        self.assertIn("Demo portrait", home)
+        self.assertIn("hero-glow-stamp", home)
         self.assertIn("academy-training.webp", about)
-        self.assertIn("images/public/", services)
-        self.assertIn("Stock inspiration", gallery)
+        self.assertIn("Demo portrait", about)
+        self.assertIn("/media/demo/service-", services)
+        self.assertIn("Demo stock", gallery)
         self.assertIn("not as DQ client results", gallery)
-        self.assertNotIn('class="person-img"', home)
-        for html in (home, about, services, gallery):
+        self.assertIn("Demo photo", services)
+        self.assertIn("offer-photo", offers)
+        self.assertIn("media/demo/offer-", offers)
+        for html in (about, services, gallery, offers, contact):
+            self.assertIn("page-head-visual", html)
+        for html in (about, services, gallery, offers):
+            self.assertIn("Demo stock inspiration", html)
+        self.assertIn("Demo interior · not our premises", contact)
+        for html in (home, about, services, gallery, offers, contact):
             self.assertNotIn(".svg", html)
 
 

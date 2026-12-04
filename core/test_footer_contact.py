@@ -61,8 +61,9 @@ class ContactPageTests(TestCase):
     def test_tiles_form_hours_and_stock_photo_map_fallback(self):
         html = self.client.get(reverse("core:contact")).content.decode()
         for needle in ('class="contact-tiles"', "tel:+919360655255", "wa.me/919360655255", 'id="enquiry-form"', 'name="website"',
-                       "images/public/salon-interior.webp", "Stock interior photo", "not the DQ Aesthetic premises", "Open in Google Maps",
-                       "maps/search/?api=1&query=", "Opening hours", "Common questions"):
+                       "images/demo/salon-interior.webp", "Demo interior · not our premises", "not the DQ Aesthetic premises", "Open in Google Maps",
+                       "maps/search/?api=1&query=", "Opening hours", "Good to know.", "faq-section",
+                       'class="faq-number"', 'class="faq-toggle"'):
             self.assertIn(needle, html, needle)
         self.assertIn("This stock interior photo is not our premises", html)
         self.assertNotIn("<iframe", html)

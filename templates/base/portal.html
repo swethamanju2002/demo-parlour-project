@@ -1,6 +1,6 @@
 {% extends "base/public.html" %}
 {% load static %}
-{% block css %}{{ block.super }}<link rel="stylesheet" href="{% static 'css/portal/portal.css' %}">{% endblock %}
+{% block css %}{{ block.super }}<link rel="stylesheet" href="{% static 'css/portal/portal.css' %}?v=customer-overview-1">{% endblock %}
 {% block body_class %}has-portal-nav{% endblock %}
 {% block content %}
 {% with n=request.resolver_match.url_name %}

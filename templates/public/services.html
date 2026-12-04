@@ -1,17 +1,24 @@
 {% extends "base/public.html" %}
+{% load art %}
 {% block title %}Services · {{ BRAND.name }}{% endblock %}
 {% block content %}
 {% include "public/_page_head.html" with crumb="Services" heading="Treatments, chosen with you." lede="Prices and durations are shown up front. Pick a category or scroll through everything." %}
 <nav class="cat-tabs" aria-label="Service categories">
-  {% for c, items in groups %}<a href="#{{ c.slug }}">{{ c.name }}</a>{% endfor %}
+  {% for c, items in groups %}<a href="#{{ c.slug }}"><span>{{ forloop.counter|stringformat:"02d" }}</span>{{ c.name }}</a>{% endfor %}
 </nav>
 {% for c, items in groups %}
 <section class="section cat-block" id="{{ c.slug }}">
-  <div class="cat-intro" data-reveal>
-    <h2>{{ c.name }}</h2>
-    <p>{{ c.description }}</p>
+  <div class="cat-showcase" data-reveal>
+    {% category_img c as category_src %}
+    <img class="cat-showcase-image" src="{{ category_src }}" alt="{% if c.image|is_demo_photo %}{{ c.name }} inspiration, demo stock photography{% else %}{{ c.name }} service photo{% endif %}" width="1200" height="700" loading="lazy" decoding="async">
+    <div class="cat-showcase-copy">
+      <span class="cat-number">{{ forloop.counter|stringformat:"02d" }}</span>
+      <p class="eyebrow-plain">{{ c.tagline }}</p><h2>{{ c.name }}</h2><p>{{ c.description }}</p>
+      <span class="cat-count">{{ items|length }} experience{{ items|length|pluralize }}</span>
+      {% if c.image|is_demo_photo %}<span class="cat-demo-note">Demo stock inspiration</span>{% endif %}
+    </div>
   </div>
-  <div class="svc-grid">
+  <div class="svc-grid" aria-label="{{ c.name }} services">
     {% for s in items %}{% include "public/_service_card.html" %}{% endfor %}
   </div>
 </section>

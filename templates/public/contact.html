@@ -47,8 +47,8 @@
         {% if BRAND.map_embed_url %}
         <iframe src="{{ BRAND.map_embed_url }}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="Map to {{ BRAND.name }}"></iframe>
         {% else %}
-        <img src="{% static 'images/public/salon-interior.webp' %}" alt="Stock photograph of a salon interior; not the DQ Aesthetic premises" loading="lazy" decoding="async" width="1200" height="900">
-        <span class="map-badge">Stock interior photo</span>
+        <img src="{% static 'images/demo/salon-interior.webp' %}" alt="Stock photograph of a salon interior; not the DQ Aesthetic premises" loading="lazy" decoding="async" width="1600" height="1100">
+        <span class="map-badge">Demo interior · not our premises</span>
         {% endif %}
       </div>
       <div class="map-foot">
@@ -71,9 +71,16 @@
   </div>
 </section>
 {% if faqs %}
-<section class="section section-mist">
-  <div class="section-head" data-reveal><h2>Common questions</h2></div>
-  <div class="faq">{% for f in faqs %}<details data-reveal style="--i:{{ forloop.counter0 }}"><summary>{{ f.question }}</summary><p>{{ f.answer }}</p></details>{% endfor %}</div>
+<section class="section section-mist faq-section">
+  <div class="faq-intro" data-reveal>
+    <p class="eyebrow-plain">Before you visit</p>
+    <h2>Good to know.</h2>
+    <p>Quick answers to a few things guests often ask us.</p>
+    <a class="link-arrow" href="https://wa.me/{{ BRAND.whatsapp }}">Still have a question?</a>
+  </div>
+  <div class="faq" aria-label="Frequently asked questions">
+    {% for f in faqs %}<details data-reveal style="--i:{{ forloop.counter0 }}"><summary><span class="faq-number">{{ forloop.counter|stringformat:"02d" }}</span><span class="faq-question">{{ f.question }}</span><span class="faq-toggle" aria-hidden="true"></span></summary><div class="faq-answer"><p>{{ f.answer }}</p></div></details>{% endfor %}
+  </div>
 </section>
 {% endif %}
 {% endblock %}

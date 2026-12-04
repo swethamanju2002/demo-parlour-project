@@ -23,7 +23,7 @@
     <li class="empty-state"><span class="es-arch" aria-hidden="true"></span>
       <h2>{% if tab == 'upcoming' %}No upcoming visits.{% else %}Nothing here yet.{% endif %}</h2>
       <p>When you book, your appointments appear here with their status.</p>
-      <a class="btn btn-primary" href="{% url 'client:book' %}">Book an appointment</a></li>
+      <a class="btn btn-primary p-appointment-btn" href="{% url 'client:book' %}"><span class="p-appointment-icon" aria-hidden="true">+</span> Book an appointment <span class="p-appointment-arrow" aria-hidden="true">→</span></a></li>
     {% endfor %}
   </ul>
   {% if page.paginator.num_pages > 1 %}

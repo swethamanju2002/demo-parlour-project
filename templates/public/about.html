@@ -5,8 +5,14 @@
 {% block content %}
 {% include "public/_page_head.html" with crumb="About" heading="Beauty, with a plan." lede="We opened to give women in Melur the kind of salon that used to mean a trip to the city." %}
 <section class="intro">
-  <div class="intro-art" data-reveal="clip"><img class="big" src="{% static 'images/public/hero-portrait.webp' %}" alt="Beauty portrait, stock photography" width="800" height="1040" loading="lazy" decoding="async" data-parallax="-0.05"></div>
+  <div class="intro-art intro-art-editorial" data-reveal="clip">
+    <div class="intro-photo-main"><img src="{% static 'images/demo/skin-glow.webp' %}" alt="Demo facial-care inspiration for the About page" width="1400" height="1750" loading="lazy" decoding="async"></div>
+    <div class="intro-photo-detail"><img src="{% static 'images/demo/hero-portrait.webp' %}" alt="Demo beauty portrait for visual inspiration" width="1400" height="1750" loading="lazy" decoding="async"></div>
+    <span class="intro-photo-note">Demo stock inspiration · beauty rituals</span>
+    <span class="intro-photo-index">DQ · MELUR</span>
+  </div>
   <div class="intro-copy" data-reveal>
+    <p class="eyebrow-plain">More than a beauty appointment</p>
     <h2>Our story</h2>
     <p>{{ BRAND.name }} began with a simple idea: skin, hair, makeup and training should live together, run by people who explain what they do and why.</p>
     <p>Our grand opening on Monday, 16 November marked Melur’s first large-scale salon for women.</p>
@@ -25,14 +31,14 @@
     <p>Our training studio teaches professional makeup, hair and skin practice with small batches and hands-on sessions. Admission is by enquiry.</p>
     <a class="link-arrow" href="{% url 'core:contact' %}?interest=Academy">Ask about batches</a>
   </div>
-  <div class="intro-art" data-reveal="clip">{% art "academy/hero" as academy_src %}<img class="big" src="{{ academy_src }}" alt="Cosmetology workshop in India, stock photography" width="900" height="675" loading="lazy" decoding="async" data-parallax="-0.05"></div>
+  <div class="intro-art intro-art-single" data-reveal="clip">{% art "academy/hero" as academy_src %}<div class="intro-photo-main"><img src="{{ academy_src }}" alt="Cosmetology workshop inspiration, stock photography" width="900" height="675" loading="lazy" decoding="async"></div><span class="intro-photo-note">Training inspiration</span></div>
 </section>
 <section class="section" id="team">
   <div class="section-head" data-reveal><h2>The team</h2></div>
   <div class="team-row">
     {% for p in staff %}
     <figure class="person" data-reveal style="--i:{{ forloop.counter0 }}">
-      {% staff_img p as src %}{% if src %}<div class="person-img"><img src="{{ src }}" alt="{{ p.name }}, {{ p.title }}" width="800" height="1000" loading="lazy" decoding="async"></div>{% endif %}
+      {% staff_img p as src %}{% if src %}<div class="person-img"><img src="{{ src }}" alt="{% if src|is_demo_photo %}Demo stock portrait for {{ p.name }}{% else %}{{ p.name }}, {{ p.title }}{% endif %}" width="1000" height="1250" loading="lazy" decoding="async">{% if src|is_demo_photo %}<span class="person-photo-note">Demo portrait</span>{% endif %}</div>{% endif %}
       <figcaption><span class="person-index">{{ forloop.counter|stringformat:"02d" }}</span><b>{{ p.name }}</b><span>{{ p.title }}{% if p.years_experience %} · {{ p.years_experience }} yrs{% endif %}</span><em>{{ p.bio }}</em></figcaption>
     </figure>{% endfor %}
   </div>

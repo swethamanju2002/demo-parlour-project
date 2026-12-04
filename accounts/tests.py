@@ -22,6 +22,28 @@ class AuthRoleTests(TestCase):
             self.client.get(reverse("accounts:register")).status_code, 200
         )
 
+    def test_account_pages_use_the_shared_editorial_layout(self):
+        login = self.client.get(reverse("accounts:login"))
+        register = self.client.get(reverse("accounts:register"))
+        self.assertContains(login, "auth-side-mark")
+        self.assertContains(login, "auth-links")
+        self.assertContains(register, "auth-side-register")
+        self.assertContains(register, "auth-submit")
+
+        User.objects.create_user(
+            "profileuser", "profile@example.com", "pw12345!x",
+            role=User.Role.CUSTOMER,
+        )
+        self.client.login(username="profileuser", password="pw12345!x")
+        profile = self.client.get(reverse("accounts:profile"))
+        self.assertContains(profile, "auth-profile")
+        self.assertContains(profile, "ACCOUNT SETTINGS")
+
+    def test_password_reset_pages_use_shared_layout(self):
+        response = self.client.get(reverse("accounts:password_reset"))
+        self.assertContains(response, "auth-single")
+        self.assertContains(response, "auth-submit")
+
     def test_register_creates_customer_only(self):
         response = self.client.post(
             reverse("accounts:register"),

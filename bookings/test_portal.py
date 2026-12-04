@@ -219,18 +219,29 @@ class PageTests(PortalCase):
 
     def test_dashboard_empty_state_and_offers(self):
         today = timezone.localdate()
-        Offer.objects.create(title="Live", summary="s", discount_value=10, valid_from=today - dt.timedelta(days=1), valid_to=today + dt.timedelta(days=5))
+        Offer.objects.create(title="Live", summary="s", discount_value=10, coupon_code="LIVE10", terms="Offer detail one.\nOffer detail two.",
+                             valid_from=today - dt.timedelta(days=1), valid_to=today + dt.timedelta(days=5))
         Offer.objects.create(title="Expired", summary="s", discount_value=10, valid_from=today - dt.timedelta(days=9), valid_to=today - dt.timedelta(days=2))
         Offer.objects.create(title="Off", summary="s", discount_value=10, valid_from=today - dt.timedelta(days=1), valid_to=today + dt.timedelta(days=5), is_active=False)
         r = self.get("client:dashboard")
         self.assertContains(r, "Nothing booked yet")
+        self.assertContains(r, "p-appointment-btn")
+        self.assertContains(r, "client-offer-card")
+        self.assertContains(r, "LIVE10")
         self.assertEqual([o.title for o in r.context["offers"]], ["Live"])
-        self.assertEqual([o.title for o in self.get("client:offers").context["offers"]], ["Live"])
+        offers = self.get("client:offers")
+        self.assertEqual([o.title for o in offers.context["offers"]], ["Live"])
+        self.assertContains(offers, "Offer detail one.")
+        self.assertContains(offers, "Offer detail two.")
+        self.assertContains(offers, "p-offers-note")
 
     def test_service_param_hands_off_to_wizard(self):
         r = self.get("client:dashboard", service=self.facial.pk)
         self.assertRedirects(r, f"{reverse('client:book')}?service={self.facial.pk}", fetch_redirect_response=False)
-        self.assertEqual(self.get("client:book", service=self.facial.pk).context["preselect_service"], self.facial.pk)
+        booking_page = self.get("client:book", service=self.facial.pk)
+        self.assertEqual(booking_page.context["preselect_service"], self.facial.pk)
+        self.assertContains(booking_page, "One thoughtful step at a time.")
+        self.assertContains(booking_page, 'id="wiz-next"')
         for bad in (self.academy.pk, 99999, "abc", ""):
             self.assertIsNone(self.get("client:book", service=bad).context["preselect_service"], bad)
         self.assertEqual(self.get("client:dashboard", service="abc").status_code, 200)

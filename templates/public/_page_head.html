@@ -1,8 +1,24 @@
+{% load static %}
 <header class="page-head">
   <div class="page-head-inner">
     <p class="crumb"><a href="{% url 'core:home' %}">Home</a> / {{ crumb }}</p>
     <h1 data-split>{{ heading }}</h1>
     {% if lede %}<p class="lede">{{ lede }}</p>{% endif %}
+    <span class="page-head-kicker">Thoughtful beauty · Melur</span>
   </div>
-  <span class="page-head-arch" aria-hidden="true"></span>
+  <div class="page-head-visual" aria-hidden="true">
+    {% if crumb == "About" %}
+      <img src="{% static 'images/demo/hair-styling.webp' %}" alt="">
+    {% elif crumb == "Services" %}
+      <img src="{% static 'images/demo/skin-facial.webp' %}" alt="">
+    {% elif crumb == "Gallery" %}
+      <img src="{% static 'images/demo/makeup-tools.webp' %}" alt="">
+    {% elif crumb == "Offers" %}
+      <img src="{% static 'images/demo/skin-glow.webp' %}" alt="">
+    {% else %}
+      <img src="{% static 'images/demo/salon-interior.webp' %}" alt="">
+    {% endif %}
+    <span class="page-head-photo-note">{% if crumb == "Contact" %}Demo interior · not our premises{% else %}Demo stock inspiration{% endif %}</span>
+    <span class="page-head-sparkle" aria-hidden="true">✦</span>
+  </div>
 </header>

@@ -1,4 +1,6 @@
+{% load art %}
 <article class="offer" data-reveal style="--i:{{ forloop.counter0 }}">
+  {% if o.banner %}<div class="offer-photo-wrap"><img class="offer-photo" src="{{ o.banner.url }}" alt="{% if o.banner|is_demo_photo %}Demo offer inspiration{% else %}{{ o.title }}{% endif %}" width="900" height="600" loading="lazy" decoding="async">{% if o.banner|is_demo_photo %}<span class="offer-photo-note">Demo stock photo</span>{% endif %}</div>{% endif %}
   <span class="offer-badge">{{ o.badge }}</span>
   <h3>{{ o.title }}</h3>
   <p>{{ o.summary }}</p>

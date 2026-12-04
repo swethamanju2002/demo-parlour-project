@@ -2,14 +2,16 @@
 {% block title %}Create account · {{ BRAND.name }}{% endblock %}
 {% block content %}
 <div class="auth">
-  <aside><h2>Your appointments, sorted.</h2><p>Create an account to book services and keep every bill.</p></aside>
-  <main>
-    <h1>Create your account</h1>
+  <aside class="auth-side auth-side-register"><span class="auth-side-mark" aria-hidden="true">DQ</span><p class="auth-side-kicker">A little time for yourself</p><h2>Make room for your next ritual.</h2><p>Create your personal space to book treatments and keep your appointments together.</p><span class="auth-side-note">Skin · Hair · Bridal · Academy</span></aside>
+  <main class="auth-main">
+    <p class="auth-eyebrow">A WARM WELCOME</p>
+    <h1>Create your account <em>your DQ space starts here.</em></h1>
+    <p class="auth-intro">A few details, then your next visit is just a little easier to plan.</p>
     <form method="post" novalidate>{% csrf_token %}
       {% include "accounts/_form_fields.html" %}
-      <button class="btn btn-primary" type="submit">Create account</button>
+      <button class="btn btn-primary auth-submit" type="submit">Create account <span aria-hidden="true">→</span></button>
     </form>
-    <p class="help" style="margin-top:1.2rem">Already registered? <a href="{% url 'accounts:login' %}">Sign in</a></p>
+    <p class="auth-footnote">Already registered? <a href="{% url 'accounts:login' %}">Sign in</a></p>
   </main>
 </div>
 {% endblock %}
